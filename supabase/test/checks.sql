@@ -80,4 +80,40 @@ do $$ begin
   assert (select bool_and(routed_to = 'gm') from warranty_routing), 'after 90 days should route to GM';
 end $$;
 
-\echo 'ALL DATABASE CHECKS PASSED'
+
+
+-- 8. Anonymous visitors can't read anything.
+grant usage on schema public to anon;
+set role anon;
+do $$ begin
+  begin
+    perform count(*) from clients;
+    raise exception 'anon could read clients';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+reset role;
+
+-- 9. Every table has row-level security switched on.
+do $$ begin
+  assert not exists (select 1 from pg_tables where schemaname = 'public' and not rowsecurity),
+    'a table is missing row-level security';
+end $$;
+
+-- 10. A subcontractor portal user only sees their own contract.
+insert into profiles (id, full_name) values ('22222222-0000-0000-0000-000000000099', 'DSS portal login');
+insert into memberships values ('22222222-0000-0000-0000-000000000099', '11111111-0000-0000-0000-000000000001', 'subcontractor');
+update subcontractors set portal_profile_id = '22222222-0000-0000-0000-000000000099' where id = '33333333-0000-0000-0000-000000000001';
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000099';
+do $$ begin
+  assert (select count(*) from sub_contract_lines) = 1, 'sub should see only their own contract lines';
+  assert (select count(*) from clients) = 0, 'sub should not see the client list';
+  assert (select count(*) from price_book_items) = 0, 'sub should not see the price book';
+  assert (select count(*) from projects) = 1, 'sub should see the project they work on';
+  assert (select count(*) from quote_lines) = 0, 'sub must not see quote lines (client prices)';
+  assert (select count(*) from change_order_lines) = 0, 'sub must not see change order lines (client prices)';
+  assert (select count(*) from payment_milestones) = 0, 'sub must not see client payment schedule';
+end $$;
+reset role;
+\echo 'ALL DATABASE AND SECURITY CHECKS PASSED'

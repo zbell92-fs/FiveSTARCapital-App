@@ -46,6 +46,16 @@ Planning docs (source of truth for business rules):
   Tim Bell and Mark Chester sell for both. Former (not active): Tim Johnson, Cory Littleton.
 - Large-job (> $50k) "midpoint milestone" = first milestone where cumulative billing reaches half the contract (confirmed).
 
+## Live database
+- Supabase project `fivestarcapital`, ref `vthbsuwaeapizefqipjp` (us-east-1).
+- Apply SQL with `python3 scripts/supabase-sql.py vthbsuwaeapizefqipjp <files...>` (Management API;
+  the access token is injected by the cloud environment's network proxy, never stored in the repo).
+- Always run `scripts/test-db.sh` before applying a migration live.
+- Every table has row-level security; anon has no grants. Cost/price line detail is staff-only;
+  client and sub portals must read trimmed data through server functions.
+- Remaining advisor warning (accepted): authenticated users can execute the security-definer helper
+  functions (has_role, can_see_project, ...) that RLS policies rely on; they only answer about the caller.
+
 ## Next up
-Create Supabase project → connect app to the database with logins; then Phase 1 screens
+Connect the app to the database with logins; then Phase 1 screens
 (projects, change orders, sub contracts, sub portal signing).
