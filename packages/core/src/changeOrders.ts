@@ -1,5 +1,5 @@
-import { type Cents, applyRate } from "./money.js";
-import { type PricedLine, totals, priceForCostPct } from "./lines.js";
+import { type Cents, applyRate } from "./money";
+import { type PricedLine, totals, priceForCostPct } from "./lines";
 
 /**
  * Change order commission tiers, paid on the change order PRICE.

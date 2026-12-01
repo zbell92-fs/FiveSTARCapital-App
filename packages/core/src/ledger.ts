@@ -1,4 +1,4 @@
-import { type Cents, sum } from "./money.js";
+import { type Cents, sum } from "./money";
 
 /**
  * One project's money picture, for the client and for each sub.

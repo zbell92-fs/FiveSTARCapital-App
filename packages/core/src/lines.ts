@@ -1,4 +1,4 @@
-import { type Cents, sum } from "./money.js";
+import { type Cents, sum } from "./money";
 
 /** A priced line on a quote or change order. Unit cost = what the sub is paid. */
 export interface PricedLine {

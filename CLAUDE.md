@@ -1,0 +1,48 @@
+# FiveStarCapital App
+
+Internal app replacing Jobber + DocuSign for **FiveSTAR Landscape** and **Capital Landscape**
+(two design-build-finance landscape GCs; 100% of field work is subcontracted).
+Owner of this project: Tim Bell (General Manager). Being built as a personal project, whole app first,
+then run side by side with Jobber before cutover.
+
+Planning docs (source of truth for business rules):
+- Process notes: https://claude.ai/artifact/7c1M99joZs97JwakiJnhXv
+- Build plan: https://claude.ai/artifact/LxizxtZsXaYJqRUbCdakPz
+
+## Layout
+- `packages/core` — pure TypeScript business rules (money in cents, margins, change order commission
+  tiers, sales/PM/design payouts, sub contract generation, project ledger). Vitest tests.
+- `supabase/migrations` — Postgres schema + row-level security (Supabase-compatible).
+- `supabase/seed.sql` — the two real companies, the team, and SAMPLE project data.
+- `supabase/test` — auth shim for plain Postgres + `checks.sql` assertions.
+- `app` — Expo (React Native + web) app. Currently uses `app/src/sampleData.ts`, not the database.
+
+## Commands
+- `npm test` (root) — core business-rule tests
+- `npm run typecheck` (root) — core typecheck; `npx tsc --noEmit` in `app/`
+- `scripts/test-db.sh` — schema + seed + DB checks on a throwaway local Postgres 16
+- In `app/`: `EXPO_OFFLINE=1 npx expo export --platform web` builds the web app;
+  `EXPO_OFFLINE=1 npx expo install <pkg>` adds SDK-compatible packages (api.expo.dev is blocked in cloud sessions)
+
+## Rules that must not drift (confirmed by Tim)
+- Money is integer cents everywhere.
+- Change order commission is a % of CO PRICE: cost < 52% → 15% (10% when paid + 5% month-end bonus);
+  52–61% inclusive → 10%; > 61% → none. Scott Armstrong: 25% (20 + 5) / 20%. Rates are per-person settings.
+- PMs approve change orders; Tim is flagged on > 61% cost and on internal (absorbed) COs.
+- Sales: 8% (Erik Peri 9%, Mark Chester 0) — half at first non-deposit payment, half at completion;
+  jobs > $50k in thirds (first non-deposit / midpoint milestone / completion). Docked by an admin-set %
+  when job cost > 60%.
+- PM: 4.5% = 1.75% start payment / 1.75% final payment / 1% closing signatures.
+- Designs: designer 60%, salesperson 20%, half at concept / half at final. Additional design invoice:
+  designer 60% pre-tax after paid. Planting plan: $350 flat to designer.
+- Sub contracts are built from sold quote lines at price-book COST. Subs never see client price;
+  clients never see cost. Unsigned sub = no payment (enforced by DB trigger).
+- Payout flow: PM okays → Shamarie final approval → check (Tim signs) or ACH.
+- Clawbacks are manual (Tim/Shamarie) and require a note.
+- CSLB deposit: 10% of contract, max $1,000. Client signs, then company countersigns.
+- Warranty: 90 days softscape, 1 year hardscape/underground; PM owns first 90 days, then Tim.
+- Salespeople, PMs, designers and subs are independent contractors: no hour tracking.
+
+## Next up
+Create Supabase project → connect app to the database with logins; then Phase 1 screens
+(projects, change orders, sub contracts, sub portal signing).

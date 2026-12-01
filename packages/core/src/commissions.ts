@@ -1,4 +1,4 @@
-import { type Cents, applyRate, splitByWeights } from "./money.js";
+import { type Cents, applyRate, splitByWeights } from "./money";
 
 /**
  * Commission events: each describes one payout and what triggers it.

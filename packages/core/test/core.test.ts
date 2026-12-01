@@ -21,7 +21,7 @@ import {
   splitByWeights,
   type PricedLine,
   type ChangeOrderInput,
-} from "../src/index.js";
+} from "../src/index";
 
 /** A one-line change order like the ones in Jobber today. */
 const co = (price: number, cost: number, type: ChangeOrderInput["type"] = "client_billed"): ChangeOrderInput => ({

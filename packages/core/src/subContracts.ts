@@ -1,5 +1,5 @@
-import { type Cents, sum } from "./money.js";
-import { type PricedLine, activeLines, lineCost } from "./lines.js";
+import { type Cents, sum } from "./money";
+import { type PricedLine, activeLines, lineCost } from "./lines";
 
 export interface Milestone {
   id: string;
