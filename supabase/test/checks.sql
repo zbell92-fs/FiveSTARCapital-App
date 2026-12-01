@@ -1,0 +1,80 @@
+-- Database checks run against a migrated + seeded database. Any failure raises an error.
+\set ON_ERROR_STOP 1
+
+-- 1. Client ledger: original 11,250 + 2,840 + 3,900 = 17,990? (pavers 450x25 + concrete 300x20 + sod 1200x3.25)
+do $$ declare r record; begin
+  select * into r from project_client_ledger where project_id = '77777777-0000-0000-0000-000000000001';
+  assert r.original = 2115000, format('client original %s', r.original);   -- 11,250 + 6,000 + 3,900
+  assert r.change_orders = 160000, format('client COs %s', r.change_orders); -- 4 x $400
+  assert r.paid = 1550000, format('client paid %s', r.paid);
+end $$;
+
+-- 2. Sub ledger: DSS gets the sod at cost plus the lighting change order at cost.
+do $$ declare r record; begin
+  select * into r from project_sub_ledger where subcontractor_id = '33333333-0000-0000-0000-000000000001';
+  assert r.original = 180000, format('DSS original %s', r.original);
+  assert r.change_orders = 72000, format('DSS COs %s', r.change_orders);
+end $$;
+
+-- 3. Hard stop: an unsigned sub (DSS) cannot have a payment approved.
+do $$ begin
+  begin
+    insert into payouts (company_id, project_id, kind, payee_sub_id, sub_milestone_id, amount, status)
+    values ('11111111-0000-0000-0000-000000000001', '77777777-0000-0000-0000-000000000001', 'sub_payment',
+            '33333333-0000-0000-0000-000000000001', 'dddddddd-0000-0000-0000-000000000002', 180000, 'approved');
+    raise exception 'unsigned sub payout was allowed';
+  exception when raise_exception then
+    if sqlerrm not like 'Subcontract not signed%' then raise; end if;
+  end;
+end $$;
+
+-- 4. A signed sub (West Coast Pavingstone) can be approved.
+insert into payouts (company_id, project_id, kind, payee_sub_id, sub_milestone_id, amount, status)
+values ('11111111-0000-0000-0000-000000000001', '77777777-0000-0000-0000-000000000001', 'sub_payment',
+        '33333333-0000-0000-0000-000000000005', 'dddddddd-0000-0000-0000-000000000001', 840000, 'approved');
+
+-- 5. Clawbacks need a note.
+do $$ begin
+  begin
+    insert into payouts (company_id, kind, payee_profile_id, amount, status)
+    values ('11111111-0000-0000-0000-000000000001', 'clawback', '22222222-0000-0000-0000-000000000009', -10000, 'approved');
+    raise exception 'clawback without note was allowed';
+  exception when check_violation then null;
+  end;
+end $$;
+
+-- 6. Row-level security, acting as different people.
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+
+set role authenticated;
+-- Receptionist (Andalina) sees the project
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000003';
+do $$ begin assert (select count(*) from projects) = 1, 'receptionist should see project'; end $$;
+-- Designer (Paul) is not on the project and has no office role: sees nothing
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000010';
+do $$ begin assert (select count(*) from projects) = 0, 'designer should not see project'; end $$;
+-- Designer cannot see anyone's payouts
+do $$ begin assert (select count(*) from payouts) = 0, 'designer should not see payouts'; end $$;
+-- Erik (salesperson on this job) sees it
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000009';
+do $$ begin assert (select count(*) from projects) = 1, 'salesperson should see own project'; end $$;
+-- Erik cannot read commission settings of others
+do $$ begin assert (select count(*) from commission_settings) = 1, 'salesperson sees only own settings'; end $$;
+-- Tim (admin) sees all payouts
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000001';
+do $$ begin assert (select count(*) from payouts) = 1, 'admin should see payouts'; end $$;
+reset role;
+
+-- 7. Warranty routing: 90 days softscape, 1 year hardscape; PM first 90 days then GM.
+update projects set completed_at = now() - interval '120 days' where id = '77777777-0000-0000-0000-000000000001';
+insert into warranty_tickets (project_id, description, category) values
+ ('77777777-0000-0000-0000-000000000001', 'Dead plants', 'softscape'),
+ ('77777777-0000-0000-0000-000000000001', 'Paver settling', 'hardscape');
+do $$ begin
+  assert (select within_warranty from warranty_routing where category = 'softscape') = false, 'softscape should be expired';
+  assert (select within_warranty from warranty_routing where category = 'hardscape') = true, 'hardscape should be covered';
+  assert (select bool_and(routed_to = 'gm') from warranty_routing), 'after 90 days should route to GM';
+end $$;
+
+\echo 'ALL DATABASE CHECKS PASSED'
