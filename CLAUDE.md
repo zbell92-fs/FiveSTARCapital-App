@@ -42,6 +42,9 @@ Planning docs (source of truth for business rules):
 - CSLB deposit: 10% of contract, max $1,000. Client signs, then company countersigns.
 - Warranty: 90 days softscape, 1 year hardscape/underground; PM owns first 90 days, then Tim.
 - Salespeople, PMs, designers and subs are independent contractors: no hour tracking.
+- Salespeople by company: Capital = Erik Peri; FiveSTAR = Ed Benner, Ron Singh, TJ Gagnier;
+  Tim Bell and Mark Chester sell for both. Former (not active): Tim Johnson, Cory Littleton.
+- Large-job (> $50k) "midpoint milestone" = first milestone where cumulative billing reaches half the contract (confirmed).
 
 ## Next up
 Create Supabase project → connect app to the database with logins; then Phase 1 screens

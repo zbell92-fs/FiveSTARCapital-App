@@ -37,7 +37,7 @@ values ('11111111-0000-0000-0000-000000000001', '77777777-0000-0000-0000-0000000
 do $$ begin
   begin
     insert into payouts (company_id, kind, payee_profile_id, amount, status)
-    values ('11111111-0000-0000-0000-000000000001', 'clawback', '22222222-0000-0000-0000-000000000009', -10000, 'approved');
+    values ('11111111-0000-0000-0000-000000000001', 'clawback', '22222222-0000-0000-0000-000000000013', -10000, 'approved');
     raise exception 'clawback without note was allowed';
   exception when check_violation then null;
   end;
@@ -56,9 +56,12 @@ set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000010';
 do $$ begin assert (select count(*) from projects) = 0, 'designer should not see project'; end $$;
 -- Designer cannot see anyone's payouts
 do $$ begin assert (select count(*) from payouts) = 0, 'designer should not see payouts'; end $$;
--- Erik (salesperson on this job) sees it
-set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000009';
+-- TJ (FiveSTAR salesperson on this job) sees it
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000013';
 do $$ begin assert (select count(*) from projects) = 1, 'salesperson should see own project'; end $$;
+-- Erik (Capital salesperson, not on this FiveSTAR job) does not
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000009';
+do $$ begin assert (select count(*) from projects) = 0, 'other-company salesperson should not see project'; end $$;
 -- Erik cannot read commission settings of others
 do $$ begin assert (select count(*) from commission_settings) = 1, 'salesperson sees only own settings'; end $$;
 -- Tim (admin) sees all payouts

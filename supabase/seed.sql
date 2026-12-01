@@ -21,7 +21,19 @@ insert into profiles (id, full_name, initials, is_contractor) values
  ('22222222-0000-0000-0000-000000000007', 'Ryan Driffill', 'RD', true),
  ('22222222-0000-0000-0000-000000000008', 'Scott Armstrong', 'SA', true),
  ('22222222-0000-0000-0000-000000000009', 'Erik Peri', 'EP', true),
- ('22222222-0000-0000-0000-000000000010', 'Paul Little', 'PL', true);
+ ('22222222-0000-0000-0000-000000000010', 'Paul Little', 'PL', true),
+ ('22222222-0000-0000-0000-000000000011', 'Ed Benner', 'EB', true),
+ ('22222222-0000-0000-0000-000000000012', 'Ron Singh', 'RS', true),
+ ('22222222-0000-0000-0000-000000000013', 'TJ Gagnier', 'TG', true),
+ ('22222222-0000-0000-0000-000000000014', 'Alex Medeiros', 'AM', true),
+ ('22222222-0000-0000-0000-000000000015', 'Maddy Garner', 'MG', true),
+ ('22222222-0000-0000-0000-000000000016', 'Michael Messina', 'MM', true),
+ ('22222222-0000-0000-0000-000000000017', 'Lyle Campbell', 'LC', true),
+ ('22222222-0000-0000-0000-000000000018', 'Lynn Bristol', 'LB', true),
+ ('22222222-0000-0000-0000-000000000019', 'Clayton Winter', 'CW', true),
+ ('22222222-0000-0000-0000-000000000020', 'Shawn Pegg', 'SP', true),
+ ('22222222-0000-0000-0000-000000000021', 'Kent Malonson', 'KM', true),
+ ('22222222-0000-0000-0000-000000000022', 'Marshall Rullman', 'MR', true);
 
 -- Roles. Shared staff get both companies.
 insert into memberships (profile_id, company_id, role)
@@ -35,13 +47,26 @@ select p, c, r::app_role from (values
   ('22222222-0000-0000-0000-000000000006'::uuid, 'pm'),
   ('22222222-0000-0000-0000-000000000007'::uuid, 'pm'),
   ('22222222-0000-0000-0000-000000000008'::uuid, 'pm'),
-  ('22222222-0000-0000-0000-000000000010'::uuid, 'designer')
+  ('22222222-0000-0000-0000-000000000001'::uuid, 'salesperson'),  -- Tim also sells for both
+  ('22222222-0000-0000-0000-000000000010'::uuid, 'designer'),
+  ('22222222-0000-0000-0000-000000000014'::uuid, 'designer'),
+  ('22222222-0000-0000-0000-000000000015'::uuid, 'designer'),
+  ('22222222-0000-0000-0000-000000000016'::uuid, 'designer'),
+  ('22222222-0000-0000-0000-000000000017'::uuid, 'designer'),
+  ('22222222-0000-0000-0000-000000000018'::uuid, 'designer'),
+  ('22222222-0000-0000-0000-000000000019'::uuid, 'designer'),
+  ('22222222-0000-0000-0000-000000000020'::uuid, 'designer'),
+  ('22222222-0000-0000-0000-000000000021'::uuid, 'designer'),
+  ('22222222-0000-0000-0000-000000000022'::uuid, 'designer')
 ) as t(p, r)
 cross join (values ('11111111-0000-0000-0000-000000000001'::uuid), ('11111111-0000-0000-0000-000000000002'::uuid)) as c(c);
 
--- Salespeople are company-specific. (Erik's company to confirm; FiveSTAR assumed.)
+-- Salespeople are company-specific (from the HQ dashboard's quote history).
 insert into memberships values
- ('22222222-0000-0000-0000-000000000009', '11111111-0000-0000-0000-000000000001', 'salesperson');
+ ('22222222-0000-0000-0000-000000000009', '11111111-0000-0000-0000-000000000002', 'salesperson'),  -- Erik Peri: Capital
+ ('22222222-0000-0000-0000-000000000011', '11111111-0000-0000-0000-000000000001', 'salesperson'),  -- Ed Benner: FiveSTAR
+ ('22222222-0000-0000-0000-000000000012', '11111111-0000-0000-0000-000000000001', 'salesperson'),  -- Ron Singh: FiveSTAR
+ ('22222222-0000-0000-0000-000000000013', '11111111-0000-0000-0000-000000000001', 'salesperson');  -- TJ Gagnier: FiveSTAR
 
 insert into commission_settings (profile_id, sales_rate) values
  ('22222222-0000-0000-0000-000000000009', 0.09),  -- Erik Peri 9%
@@ -77,7 +102,7 @@ insert into properties (id, client_id, street, city, postal_code) values
 insert into projects (id, company_id, client_id, property_id, name, status, salesperson_id, pm_id, sold_at) values
  ('77777777-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000001', '55555555-0000-0000-0000-000000000001',
   '66666666-0000-0000-0000-000000000001', 'SAMPLE Backyard', 'in_progress',
-  '22222222-0000-0000-0000-000000000009', '22222222-0000-0000-0000-000000000006', now());
+  '22222222-0000-0000-0000-000000000013', '22222222-0000-0000-0000-000000000006', now());
 
 insert into quotes (id, project_id, status, deposit_amount, countersigned_at) values
  ('88888888-0000-0000-0000-000000000001', '77777777-0000-0000-0000-000000000001', 'countersigned', 100000, now());
