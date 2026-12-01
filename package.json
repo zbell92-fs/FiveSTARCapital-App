@@ -1,0 +1,9 @@
+{
+  "name": "fivestarcapital-app",
+  "private": true,
+  "workspaces": ["packages/*", "app"],
+  "scripts": {
+    "test": "npm test -w @fsc/core",
+    "typecheck": "npm run typecheck -w @fsc/core"
+  }
+}
