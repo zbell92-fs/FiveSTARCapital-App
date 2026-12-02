@@ -290,4 +290,66 @@ export async function markChangeOrderReviewed(id: string) {
   if (error) throw new Error(error.message);
 }
 
+// ------------------------------------------------------------------ clients & new projects
+
+export interface ClientOption { id: string; name: string; email?: string; phone?: string; properties: { id: string; street: string; city?: string }[] }
+export interface StaffOption { id: string; name: string; role: string }
+
+export async function loadClients(): Promise<ClientOption[]> {
+  const { data, error } = await supabase.from("clients").select("id, name, email, phone, properties(id, street, city)").order("name").limit(2000);
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((c: Row) => ({ id: c.id, name: c.name, email: c.email ?? undefined, phone: c.phone ?? undefined,
+    properties: (c.properties ?? []).map((p: Row) => ({ id: p.id, street: p.street, city: p.city ?? undefined })) }));
+}
+
+/** Salespeople and PMs who work for this company. */
+export async function loadCompanyStaff(company: CompanySlug): Promise<StaffOption[]> {
+  const { data, error } = await supabase.from("memberships")
+    .select("role, profile:profiles(id, full_name, active), company:companies!inner(slug)")
+    .eq("company.slug", company).in("role", ["salesperson", "pm"]);
+  if (error) throw new Error(error.message);
+  return (data ?? []).filter((r: Row) => r.profile?.active !== false)
+    .map((r: Row) => ({ id: r.profile.id, name: r.profile.full_name, role: r.role }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export interface NewProject {
+  company: CompanySlug;
+  clientId?: string;
+  newClient?: { name: string; email?: string; phone?: string };
+  propertyId?: string;
+  newProperty?: { street: string; city?: string; postalCode?: string };
+  name: string;
+  salespersonId?: string;
+  pmId?: string;
+}
+
+export async function createProject(np: NewProject): Promise<string> {
+  const { data: co, error: e0 } = await supabase.from("companies").select("id").eq("slug", np.company).single();
+  if (e0) throw new Error(e0.message);
+  let clientId = np.clientId;
+  if (!clientId) {
+    const { data, error } = await supabase.from("clients").insert({
+      name: np.newClient!.name.trim(), email: np.newClient!.email?.trim() || null, phone: np.newClient!.phone?.trim() || null,
+    }).select("id").single();
+    if (error) throw new Error(error.message);
+    clientId = data.id;
+  }
+  let propertyId = np.propertyId;
+  if (!propertyId && np.newProperty?.street.trim()) {
+    const { data, error } = await supabase.from("properties").insert({
+      client_id: clientId, street: np.newProperty.street.trim(), city: np.newProperty.city?.trim() || null,
+      postal_code: np.newProperty.postalCode?.trim() || null,
+    }).select("id").single();
+    if (error) throw new Error(error.message);
+    propertyId = data.id;
+  }
+  const { data, error } = await supabase.from("projects").insert({
+    company_id: co.id, client_id: clientId, property_id: propertyId ?? null, name: np.name.trim(),
+    status: "quoting", salesperson_id: np.salespersonId ?? null, pm_id: np.pmId ?? null,
+  }).select("id").single();
+  if (error) throw new Error(error.message);
+  return data.id;
+}
+
 export { COMPANIES };

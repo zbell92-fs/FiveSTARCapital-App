@@ -179,3 +179,16 @@ do $$ begin
   assert (select count(*) from tasks where source = 'co_flagged' and status = 'open') = 0, 'review tasks should close';
 end $$;
 \echo 'TASK CHECKS PASSED'
+
+-- 14. Office staff can see the team list and create a project with a new client.
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000003'; -- Andalina (receptionist)
+do $$ begin assert (select count(*) from memberships where role = 'salesperson') >= 5, 'receptionist should see salespeople'; end $$;
+insert into clients (id, name) values ('55555555-0000-0000-0000-000000000099', 'Test New Client');
+insert into projects (company_id, client_id, name, status, salesperson_id)
+values ('11111111-0000-0000-0000-000000000002', '55555555-0000-0000-0000-000000000099', 'Backyard', 'quoting', '22222222-0000-0000-0000-000000000009');
+do $$ begin assert (select count(*) from projects where client_id = '55555555-0000-0000-0000-000000000099') = 1, 'receptionist should see the project she created'; end $$;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000099'; -- DSS portal login
+do $$ begin assert (select count(*) from memberships) = 1, 'sub should only see their own membership'; end $$;
+reset role;
+\echo 'NEW PROJECT CHECKS PASSED'

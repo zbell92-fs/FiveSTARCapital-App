@@ -17,12 +17,13 @@ import { COMPANIES, type CompanySlug, type PriceBookItem } from "./src/sampleDat
 import { addTask, CO_STATUS_LABEL, loadMe, loadPeople, loadPriceBook, loadProjects, loadSubcontractors, loadTasks, markChangeOrderReviewed,
   samplePriceBook, sampleProjects, saveChangeOrder, setTaskDone, type Me, type Person, type ProjectView, type SubOption, type TaskView } from "./src/data";
 import { Home } from "./src/Home";
+import { NewProject } from "./src/NewProject";
 import { supabase } from "./src/supabase";
 import { SignIn } from "./src/SignIn";
 import { makeTheme, ThemeContext, useTheme } from "./src/theme";
 import { makeStyles, type S } from "./src/styles";
 
-type Screen = { name: "home" } | { name: "projects" } | { name: "project"; id: string } | { name: "changeOrder"; id: string };
+type Screen = { name: "home" } | { name: "projects" } | { name: "newProject" } | { name: "project"; id: string } | { name: "changeOrder"; id: string };
 type Mode = "loading" | "signedOut" | "live" | "sample";
 
 const pct = (v: number | null) => (v === null ? "–" : `${(v * 100).toFixed(1)}%`);
@@ -111,6 +112,7 @@ export default function App() {
   const project = "id" in screen ? projects.find((p) => p.id === screen.id) : undefined;
   const switchCompany = (c: CompanySlug) => { setCompany(c); setScreen(screen.name === "home" ? { name: "home" } : { name: "projects" }); setToast(null); };
 
+  const newProject = () => (mode === "live" ? setScreen({ name: "newProject" }) : setToast("Sign in to create projects. The sample preview doesn't save."));
   const signOut = () => (mode === "sample" ? setMode("signedOut") : supabase.auth.signOut());
   const content = (
     <>
@@ -124,10 +126,14 @@ export default function App() {
           onReviewCO={async (id) => { await markChangeOrderReviewed(id); await loadLive(); setToast("Change order marked reviewed"); }} />
       )}
       {screen.name === "projects" && (wide
-        ? <ProjectTable projects={projects.filter((p) => p.company === company)} s={s}
+        ? <ProjectTable projects={projects.filter((p) => p.company === company)} s={s} onNew={newProject}
             onOpen={(id) => setScreen({ name: "project", id })} onRefresh={mode === "live" ? loadLive : undefined} />
-        : <ProjectList projects={projects.filter((p) => p.company === company)} s={s}
+        : <ProjectList projects={projects.filter((p) => p.company === company)} s={s} onNew={newProject}
             onOpen={(id) => setScreen({ name: "project", id })} onRefresh={mode === "live" ? loadLive : undefined} />)}
+      {screen.name === "newProject" && (
+        <NewProject s={s} company={company} myId={me?.id} onCancel={() => setScreen({ name: "projects" })}
+          onCreated={async (id) => { await loadLive(); setScreen({ name: "project", id }); setToast("Project created"); }} />
+      )}
       {screen.name === "project" && project && (
         <ProjectDetail project={project} s={s} wide={wide} onBack={() => setScreen({ name: "projects" })}
           onNewCO={() => setScreen({ name: "changeOrder", id: project.id })} />
@@ -245,14 +251,15 @@ export default function App() {
 }
 
 
-function ProjectList({ projects, s, onOpen, onRefresh }:
-  { projects: ProjectView[]; s: S; onOpen: (id: string) => void; onRefresh?: () => void }) {
+function ProjectList({ projects, s, onOpen, onRefresh, onNew }:
+  { projects: ProjectView[]; s: S; onOpen: (id: string) => void; onRefresh?: () => void; onNew: () => void }) {
   return (
     <View>
       <View style={s.titleRow}>
         <Text style={s.title}>Projects</Text>
-        {onRefresh && <Pressable onPress={onRefresh}><Text style={s.link}>Refresh</Text></Pressable>}
+        <Pressable onPress={onNew} style={[s.button, { marginTop: 0, paddingVertical: 10 }]}><Text style={s.buttonText}>+ New</Text></Pressable>
       </View>
+      {onRefresh && <Pressable onPress={onRefresh}><Text style={[s.link, { marginTop: 6 }]}>Refresh</Text></Pressable>}
       {projects.length === 0 && <Text style={s.muted}>No projects here yet.</Text>}
       {projects.map((p) => {
         const t = totals(p.lines);
@@ -276,8 +283,8 @@ function ProjectList({ projects, s, onOpen, onRefresh }:
   );
 }
 
-function ProjectTable({ projects, s, onOpen, onRefresh }:
-  { projects: ProjectView[]; s: S; onOpen: (id: string) => void; onRefresh?: () => void }) {
+function ProjectTable({ projects, s, onOpen, onRefresh, onNew }:
+  { projects: ProjectView[]; s: S; onOpen: (id: string) => void; onRefresh?: () => void; onNew: () => void }) {
   const [query, setQuery] = useState("");
   const theme = useTheme();
   const shown = projects.filter((p) => `${p.client} ${p.name} ${p.city} ${p.salesperson} ${p.pm}`.toLowerCase().includes(query.toLowerCase()));
@@ -291,6 +298,7 @@ function ProjectTable({ projects, s, onOpen, onRefresh }:
           <TextInput style={s.search} placeholder="Search projects"
             placeholderTextColor={theme.textMuted} value={query} onChangeText={setQuery} />
           {onRefresh && <Pressable onPress={onRefresh} style={[s.button, s.buttonGhost, { marginTop: 0 }]}><Text style={s.buttonGhostText}>Refresh</Text></Pressable>}
+          <Pressable onPress={onNew} style={[s.button, { marginTop: 0 }]}><Text style={s.buttonText}>+ New project</Text></Pressable>
         </View>
       </View>
       <Text style={[s.muted, { marginBottom: 16 }]}>{shown.length} project{shown.length === 1 ? "" : "s"}</Text>
