@@ -18,12 +18,13 @@ import { addTask, CO_STATUS_LABEL, loadMe, loadPeople, loadPriceBook, loadProjec
   samplePriceBook, sampleProjects, saveChangeOrder, setTaskDone, type Me, type Person, type ProjectView, type SubOption, type TaskView } from "./src/data";
 import { Home } from "./src/Home";
 import { NewProject } from "./src/NewProject";
+import { QuoteBuilder } from "./src/QuoteBuilder";
 import { supabase } from "./src/supabase";
 import { SignIn } from "./src/SignIn";
 import { makeTheme, ThemeContext, useTheme } from "./src/theme";
 import { makeStyles, type S } from "./src/styles";
 
-type Screen = { name: "home" } | { name: "projects" } | { name: "newProject" } | { name: "project"; id: string } | { name: "changeOrder"; id: string };
+type Screen = { name: "home" } | { name: "projects" } | { name: "newProject" } | { name: "project"; id: string } | { name: "changeOrder"; id: string } | { name: "quote"; id: string };
 type Mode = "loading" | "signedOut" | "live" | "sample";
 
 const pct = (v: number | null) => (v === null ? "–" : `${(v * 100).toFixed(1)}%`);
@@ -136,7 +137,12 @@ export default function App() {
       )}
       {screen.name === "project" && project && (
         <ProjectDetail project={project} s={s} wide={wide} onBack={() => setScreen({ name: "projects" })}
-          onNewCO={() => setScreen({ name: "changeOrder", id: project.id })} />
+          onNewCO={() => setScreen({ name: "changeOrder", id: project.id })} onQuote={() => setScreen({ name: "quote", id: project.id })} />
+      )}
+      {screen.name === "quote" && project && (
+        <QuoteBuilder s={s} project={project} priceBook={priceBook} subs={subOptions} canSave={mode === "live"}
+          onBack={() => setScreen({ name: "project", id: project.id })}
+          onSold={async () => { await loadLive(); setScreen({ name: "project", id: project.id }); setToast("Marked sold: sub contracts sent, job walk task created"); }} />
       )}
       {screen.name === "changeOrder" && project && (
         <View style={wide ? { maxWidth: 760 } : undefined}>
@@ -331,7 +337,7 @@ function ProjectTable({ projects, s, onOpen, onRefresh, onNew }:
   );
 }
 
-function ProjectDetail({ project, s, wide, onBack, onNewCO }: { project: ProjectView; s: S; wide: boolean; onBack: () => void; onNewCO: () => void }) {
+function ProjectDetail({ project, s, wide, onBack, onNewCO, onQuote }: { project: ProjectView; s: S; wide: boolean; onBack: () => void; onNewCO: () => void; onQuote: () => void }) {
   const c = COMPANIES[project.company];
   const [tab, setTab] = useState<"overview" | "ledger" | "subs" | "cos">(wide ? "ledger" : "overview");
   const signedCOs = project.changeOrders.filter((co) => co.signed);
@@ -448,7 +454,12 @@ function ProjectDetail({ project, s, wide, onBack, onNewCO }: { project: Project
             <Text style={s.title}>{project.client}</Text>
             <Text style={s.muted}>{project.name}{project.city ? ` · ${project.city}` : ""}</Text>
           </View>
-          <Pressable style={[s.button, { marginTop: 0 }]} onPress={onNewCO}><Text style={s.buttonText}>+ New change order</Text></Pressable>
+          <View style={[s.row, { marginVertical: 0 }]}>
+            <Pressable style={[s.button, s.buttonGhost, { marginTop: 0 }]} onPress={onQuote}>
+              <Text style={s.buttonGhostText}>{project.rawStatus === "quoting" ? "Build quote" : "View quote"}</Text>
+            </Pressable>
+            <Pressable style={[s.button, { marginTop: 0 }]} onPress={onNewCO}><Text style={s.buttonText}>+ New change order</Text></Pressable>
+          </View>
         </View>
         <View style={s.hairline} />
         <View style={s.twoCol}>
@@ -477,6 +488,9 @@ function ProjectDetail({ project, s, wide, onBack, onNewCO }: { project: Project
       <Text style={s.eyebrow}>{c.name} · #{project.id.slice(0, 6).toUpperCase()}</Text>
       <Text style={s.title}>{project.client}</Text>
       <Text style={s.muted}>{project.name}{project.city ? ` · ${project.city}` : ""}</Text>
+      <Pressable style={[s.button, s.buttonGhost]} onPress={onQuote}>
+        <Text style={s.buttonGhostText}>{project.rawStatus === "quoting" ? "Build quote" : "View quote"}</Text>
+      </Pressable>
       {tabBar}
       {tabContent}
     </View>

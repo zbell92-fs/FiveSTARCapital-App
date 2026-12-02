@@ -192,3 +192,54 @@ set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000099'; -- DSS porta
 do $$ begin assert (select count(*) from memberships) = 1, 'sub should only see their own membership'; end $$;
 reset role;
 \echo 'NEW PROJECT CHECKS PASSED'
+
+-- 15. Quote -> sold: validations, countersignature, sub contracts at cost, milestones, job walk task.
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000009'; -- Erik, salesperson on the Capital test project
+do $$
+declare pid uuid; qid uuid; m1 uuid; m2 uuid;
+begin
+  select id into pid from projects where client_id = '55555555-0000-0000-0000-000000000099';
+  insert into quotes (project_id) values (pid) returning id into qid;
+  insert into payment_milestones (project_id, name, amount, sort, is_deposit) values (pid, 'Deposit', 92500, 0, true);
+  insert into payment_milestones (project_id, name, amount, sort) values (pid, 'Concrete Pour', 500000, 1) returning id into m1;
+  insert into payment_milestones (project_id, name, amount, sort) values (pid, 'Completion', 225000, 2) returning id into m2;
+  -- 300 sqft concrete @ $20 (cost $10) paid at Concrete Pour; 1000 sqft sod @ $3.25 (cost $1.50) at Completion
+  insert into quote_lines (quote_id, description, quantity, unit, unit_cost, unit_price, trade, milestone_id)
+  values (qid, 'Concrete', 300, 'sqft', 1000, 2000, 'concrete', m1),
+         (qid, 'Sod', 1000, 'sqft', 150, 325, 'sod', null),
+         (qid, 'Lighting option (not chosen)', 4, 'unit', 18000, 40000, 'lighting', null);
+  update quote_lines set is_option = true where quote_id = qid and description like 'Lighting%';
+
+  -- refused: lines without a sub
+  begin perform mark_quote_sold(qid); raise exception 'sold without subs';
+  exception when raise_exception then if sqlerrm not like '%no sub assigned%' then raise; end if; end;
+  update quote_lines set subcontractor_id = '33333333-0000-0000-0000-000000000005' where quote_id = qid and description = 'Concrete';
+  update quote_lines set subcontractor_id = '33333333-0000-0000-0000-000000000002' where quote_id = qid and description = 'Sod';
+
+  -- refused: schedule doesn't add up (contract = 6,000 + 3,250 = 9,250; schedule = 8,175)
+  begin perform mark_quote_sold(qid); raise exception 'sold with bad schedule';
+  exception when raise_exception then if sqlerrm not like 'Payment schedule adds up%' then raise; end if; end;
+  update payment_milestones set amount = 332500 where id = m2;
+
+  perform mark_quote_sold(qid);
+  assert (select status from quotes where id = qid) = 'countersigned', 'quote not countersigned';
+  assert (select status from projects where id = pid) = 'sold', 'project not sold';
+  assert (select count(*) from sub_contracts where project_id = pid) = 2, 'expected 2 sub contracts';
+  assert (select sum(round(quantity * unit_cost)) from sub_contract_lines l join sub_contracts sc on sc.id = l.sub_contract_id
+          where sc.project_id = pid) = 450000, 'sub contracts should total cost $4,500 (no unchosen option)';
+  assert (select amount from sub_milestones sm join sub_contracts sc on sc.id = sm.sub_contract_id
+          where sc.project_id = pid and sc.subcontractor_id = '33333333-0000-0000-0000-000000000005') = 300000,
+    'concrete sub should be paid $3,000 at Concrete Pour';
+  assert (select name from sub_milestones sm join sub_contracts sc on sc.id = sm.sub_contract_id
+          where sc.project_id = pid and sc.subcontractor_id = '33333333-0000-0000-0000-000000000002') = 'Completion',
+    'sod with no milestone should be paid at Completion';
+  assert exists (select 1 from tasks where source = 'job_walk' and project_id = pid), 'job walk task missing';
+end $$;
+reset role;
+-- client ledger view picks up the sold quote
+do $$ begin
+  assert (select original from project_client_ledger l join projects p on p.id = l.project_id
+          where p.client_id = '55555555-0000-0000-0000-000000000099') = 925000, 'ledger should show $9,250 contract';
+end $$;
+\echo 'QUOTE SOLD CHECKS PASSED'

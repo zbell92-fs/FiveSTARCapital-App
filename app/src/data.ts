@@ -352,4 +352,82 @@ export async function createProject(np: NewProject): Promise<string> {
   return data.id;
 }
 
+// ------------------------------------------------------------------ quotes
+
+export interface QLine {
+  key: string; itemId?: string; description: string; quantity: number; unit: string; unitCost: number; unitPrice: number;
+  trade?: string; isOption: boolean; optionSelected: boolean; subId?: string; milestoneKey?: string;
+}
+export interface QSection { key: string; name: string; lines: QLine[] }
+export interface QMilestone { key: string; name: string; amount: number; isDeposit: boolean }
+export interface QuoteDraft {
+  quoteId?: string; status: string; sections: QSection[]; exclusions: string[]; milestones: QMilestone[];
+}
+
+export async function loadQuote(projectId: string): Promise<QuoteDraft> {
+  const { data: quotes, error } = await supabase.from("quotes")
+    .select("id, status, created_at, quote_sections(id, name, sort), quote_lines(*), quote_exclusions(text)")
+    .eq("project_id", projectId).eq("kind", "install").neq("status", "superseded")
+    .order("created_at", { ascending: false }).limit(1);
+  if (error) throw new Error(error.message);
+  const { data: ms, error: e2 } = await supabase.from("payment_milestones").select("id, name, amount, sort, is_deposit")
+    .eq("project_id", projectId).order("sort");
+  if (e2) throw new Error(e2.message);
+  const milestones = (ms ?? []).map((m: Row) => ({ key: m.id, name: m.name, amount: Number(m.amount), isDeposit: m.is_deposit }));
+  const q = quotes?.[0] as Row | undefined;
+  if (!q) return { status: "new", sections: [], exclusions: [], milestones };
+  const lines: Row[] = (q.quote_lines ?? []).sort((a: Row, b: Row) => a.sort - b.sort);
+  const toQ = (l: Row): QLine => ({
+    key: l.id, itemId: l.price_book_item_id ?? undefined, description: l.description, quantity: Number(l.quantity), unit: l.unit,
+    unitCost: Number(l.unit_cost), unitPrice: Number(l.unit_price), trade: l.trade ?? undefined, isOption: l.is_option,
+    optionSelected: l.option_selected, subId: l.subcontractor_id ?? undefined, milestoneKey: l.milestone_id ?? undefined,
+  });
+  const sections: QSection[] = (q.quote_sections ?? []).sort((a: Row, b: Row) => a.sort - b.sort)
+    .map((sec: Row) => ({ key: sec.id, name: sec.name, lines: lines.filter((l) => l.section_id === sec.id).map(toQ) }));
+  const loose = lines.filter((l) => !l.section_id);
+  if (loose.length) sections.push({ key: "loose", name: "Other", lines: loose.map(toQ) });
+  return { quoteId: q.id, status: q.status, sections, exclusions: (q.quote_exclusions ?? []).map((e: Row) => e.text), milestones };
+}
+
+/** Saves a draft quote (replaces its sections, lines, exclusions and the project's payment schedule). */
+export async function saveQuote(projectId: string, d: QuoteDraft): Promise<string> {
+  const must = (r: { error: any }) => { if (r.error) throw new Error(r.error.message); };
+  let quoteId = d.quoteId;
+  if (!quoteId) {
+    const r = await supabase.from("quotes").insert({ project_id: projectId, kind: "install" }).select("id").single();
+    must(r); quoteId = r.data!.id as string;
+  }
+  must(await supabase.from("quote_lines").delete().eq("quote_id", quoteId));
+  must(await supabase.from("quote_sections").delete().eq("quote_id", quoteId));
+  must(await supabase.from("quote_exclusions").delete().eq("quote_id", quoteId));
+  must(await supabase.from("payment_milestones").delete().eq("project_id", projectId));
+
+  const msIds = new Map<string, string>();
+  if (d.milestones.length) {
+    const r = await supabase.from("payment_milestones").insert(d.milestones.map((m, i) => ({
+      project_id: projectId, name: m.name.trim() || `Payment ${i + 1}`, amount: m.amount, sort: i, is_deposit: m.isDeposit,
+    }))).select("id, sort");
+    must(r); for (const row of r.data ?? []) msIds.set(d.milestones[row.sort as number]!.key, row.id as string);
+  }
+  for (const [i, sec] of d.sections.entries()) {
+    const r = await supabase.from("quote_sections").insert({ quote_id: quoteId, name: sec.name.trim() || `Section ${i + 1}`, sort: i }).select("id").single();
+    must(r);
+    if (sec.lines.length) {
+      must(await supabase.from("quote_lines").insert(sec.lines.map((l, j) => ({
+        quote_id: quoteId, section_id: r.data!.id, price_book_item_id: l.itemId ?? null, description: l.description,
+        quantity: l.quantity, unit: l.unit, unit_cost: l.unitCost, unit_price: l.unitPrice, trade: l.trade ?? null,
+        is_option: l.isOption, option_selected: l.optionSelected, subcontractor_id: l.subId ?? null,
+        milestone_id: l.milestoneKey ? msIds.get(l.milestoneKey) ?? null : null, sort: j,
+      }))));
+    }
+  }
+  if (d.exclusions.length) must(await supabase.from("quote_exclusions").insert(d.exclusions.map((text) => ({ quote_id: quoteId, text }))));
+  return quoteId!;
+}
+
+export async function markQuoteSold(quoteId: string) {
+  const { error } = await supabase.rpc("mark_quote_sold", { p_quote: quoteId });
+  if (error) throw new Error(error.message);
+}
+
 export { COMPANIES };
