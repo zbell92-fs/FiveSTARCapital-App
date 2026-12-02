@@ -21,13 +21,14 @@ import { NewProject } from "./src/NewProject";
 import { QuoteBuilder } from "./src/QuoteBuilder";
 import { SignPage } from "./src/SignPage";
 import { ProjectField, type FieldTab } from "./src/ProjectField";
+import { PayoutsPage, ProjectMoneyTab } from "./src/Money";
 import { Platform } from "react-native";
 import { supabase } from "./src/supabase";
 import { SignIn } from "./src/SignIn";
 import { makeTheme, ThemeContext, useTheme } from "./src/theme";
 import { makeStyles, type S } from "./src/styles";
 
-type Screen = { name: "home" } | { name: "projects" } | { name: "newProject" } | { name: "project"; id: string } | { name: "changeOrder"; id: string } | { name: "quote"; id: string };
+type Screen = { name: "home" } | { name: "payouts" } | { name: "projects" } | { name: "newProject" } | { name: "project"; id: string } | { name: "changeOrder"; id: string } | { name: "quote"; id: string };
 type Mode = "loading" | "signedOut" | "live" | "sample";
 
 const pct = (v: number | null) => (v === null ? "–" : `${(v * 100).toFixed(1)}%`);
@@ -121,7 +122,7 @@ function App() {
   if (mode === "signedOut") return <SignIn onPreview={startSample} />;
 
   const project = "id" in screen ? projects.find((p) => p.id === screen.id) : undefined;
-  const switchCompany = (c: CompanySlug) => { setCompany(c); setScreen(screen.name === "home" ? { name: "home" } : { name: "projects" }); setToast(null); };
+  const switchCompany = (c: CompanySlug) => { setCompany(c); setScreen(screen.name === "home" || screen.name === "payouts" ? screen : { name: "projects" }); setToast(null); };
 
   const newProject = () => (mode === "live" ? setScreen({ name: "newProject" }) : setToast("Sign in to create projects. The sample preview doesn't save."));
   const signOut = () => (mode === "sample" ? setMode("signedOut") : supabase.auth.signOut());
@@ -136,6 +137,9 @@ function App() {
           onToggleTask={async (id, done) => { setTasks(tasks.map((x) => (x.id === id ? { ...x, status: done ? "done" : "open" } : x))); await setTaskDone(id, done); setTasks(await loadTasks()); }}
           onReviewCO={async (id) => { await markChangeOrderReviewed(id); await loadLive(); setToast("Change order marked reviewed"); }} />
       )}
+      {screen.name === "payouts" && (
+        <PayoutsPage s={s} me={mode === "live" ? me : null} company={company} people={people} projects={projects.filter((p) => p.company === company)} />
+      )}
       {screen.name === "projects" && (wide
         ? <ProjectTable projects={projects.filter((p) => p.company === company)} s={s} onNew={newProject}
             onOpen={(id) => setScreen({ name: "project", id })} onRefresh={mode === "live" ? loadLive : undefined} />
@@ -146,7 +150,7 @@ function App() {
           onCreated={async (id) => { await loadLive(); setScreen({ name: "project", id }); setToast("Project created"); }} />
       )}
       {screen.name === "project" && project && (
-        <ProjectDetail project={project} s={s} wide={wide} canEdit={mode === "live"} subs={subOptions} onBack={() => setScreen({ name: "projects" })}
+        <ProjectDetail project={project} s={s} wide={wide} canEdit={mode === "live"} subs={subOptions} onChanged={loadLive} onBack={() => setScreen({ name: "projects" })}
           onNewCO={() => setScreen({ name: "changeOrder", id: project.id })} onQuote={() => setScreen({ name: "quote", id: project.id })} />
       )}
       {screen.name === "quote" && project && (
@@ -167,10 +171,11 @@ function App() {
     <View style={s.sampleBanner}><Text style={s.sampleText}>Preview with SAMPLE data. Sign in to see the live database.</Text></View>
   );
 
-  const isActive = (label: string) => (label === "Home" ? screen.name === "home" : label === "Projects" ? screen.name !== "home" : false);
+  const isActive = (label: string) => (label === "Home" ? screen.name === "home" : label === "Payouts" ? screen.name === "payouts"
+    : label === "Projects" ? !["home", "payouts"].includes(screen.name) : false);
 
   if (wide) {
-    const nav: [string, boolean][] = [["Home", true], ["Projects", true], ["Leads", false], ["Change orders", false], ["Payouts", false],
+    const nav: [string, boolean][] = [["Home", true], ["Projects", true], ["Leads", false], ["Change orders", false], ["Payouts", true],
       ["Subcontractors", false], ["Price book", false], ["Reports", false]];
     return (
       <ThemeContext.Provider value={theme}>
@@ -191,7 +196,7 @@ function App() {
               )}
             </View>
             {nav.map(([label, live]) => (
-              <Pressable key={label} disabled={!live} onPress={() => setScreen(label === "Home" ? { name: "home" } : { name: "projects" })}
+              <Pressable key={label} disabled={!live} onPress={() => setScreen(label === "Home" ? { name: "home" } : label === "Payouts" ? { name: "payouts" } : { name: "projects" })}
                 style={[s.navRow, isActive(label) && s.navRowOn]}>
                 <Text style={[s.navText, isActive(label) && s.navTextOn, !live && { opacity: 0.55 }]}>{label}</Text>
                 {!live && <Text style={s.soon}>soon</Text>}
@@ -253,8 +258,8 @@ function App() {
           {sampleBanner}
           <ScrollView contentContainerStyle={s.body}>{content}</ScrollView>
           <View style={s.bottomNav}>
-            {(["Home", "Projects"] as const).map((label) => (
-              <Pressable key={label} onPress={() => setScreen(label === "Home" ? { name: "home" } : { name: "projects" })}
+            {(["Home", "Projects", "Payouts"] as const).map((label) => (
+              <Pressable key={label} onPress={() => setScreen(label === "Home" ? { name: "home" } : label === "Payouts" ? { name: "payouts" } : { name: "projects" })}
                 style={[s.bottomNavBtn, isActive(label) && s.bottomNavBtnOn]}>
                 <Text style={[s.bottomNavText, isActive(label) && s.bottomNavTextOn]}>{label}</Text>
               </Pressable>
@@ -347,9 +352,9 @@ function ProjectTable({ projects, s, onOpen, onRefresh, onNew }:
   );
 }
 
-function ProjectDetail({ project, s, wide, canEdit, subs, onBack, onNewCO, onQuote }: { project: ProjectView; s: S; wide: boolean; canEdit: boolean; subs: SubOption[]; onBack: () => void; onNewCO: () => void; onQuote: () => void }) {
+function ProjectDetail({ project, s, wide, canEdit, subs, onBack, onNewCO, onQuote, onChanged }: { project: ProjectView; s: S; wide: boolean; canEdit: boolean; subs: SubOption[]; onBack: () => void; onNewCO: () => void; onQuote: () => void; onChanged: () => void }) {
   const c = COMPANIES[project.company];
-  const [tab, setTab] = useState<"overview" | "ledger" | "subs" | "cos" | FieldTab>(wide ? "ledger" : "overview");
+  const [tab, setTab] = useState<"overview" | "ledger" | "money" | "subs" | "cos" | FieldTab>(wide ? "ledger" : "overview");
   const signedCOs = project.changeOrders.filter((co) => co.signed);
   const subName = Object.fromEntries(project.subs.map((x) => [x.id, x.name]));
   const ledger = projectLedger(
@@ -361,7 +366,7 @@ function ProjectDetail({ project, s, wide, canEdit, subs, onBack, onNewCO, onQuo
   const unsigned = project.subs.filter((x) => !x.signed).length;
   const tabs: [typeof tab, string][] = [
     ...(wide ? [] : [["overview", "Overview"]] as [typeof tab, string][]),
-    ["ledger", "Ledger"], ["subs", `Subs ${project.subs.length}`], ["cos", wide ? `Change orders ${project.changeOrders.length}` : `COs ${project.changeOrders.length}`],
+    ["ledger", "Ledger"], ["money", "Money"], ["subs", `Subs ${project.subs.length}`], ["cos", wide ? `Change orders ${project.changeOrders.length}` : `COs ${project.changeOrders.length}`],
     ["schedule", "Schedule"], ["field", "Field log"], ["punch", "Punch list"], ["permits", "Permits"], ["warranty", "Warranty"]];
   const activeTab = wide && tab === "overview" ? "ledger" : tab;
 
@@ -394,6 +399,7 @@ function ProjectDetail({ project, s, wide, canEdit, subs, onBack, onNewCO, onQuo
   const isField = ["schedule", "field", "punch", "permits", "warranty"].includes(activeTab);
   const tabContent = (
     <>
+      {activeTab === "money" && <ProjectMoneyTab s={s} project={project} canEdit={canEdit} onChanged={onChanged} />}
       {isField && <ProjectField s={s} project={project} subs={subs} canEdit={canEdit} tab={activeTab as FieldTab} onNewCO={onNewCO} />}
       {activeTab === "overview" && (
         <View>

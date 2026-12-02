@@ -63,6 +63,14 @@ Planning docs (source of truth for business rules):
 - Remaining advisor warning (accepted): authenticated users can execute the security-definer helper
   functions (has_role, can_see_project, ...) that RLS policies rely on; they only answer about the caller.
 
+## Money (supabase/migrations/20261203000200_money.sql)
+- Inserting a client_payments row settles the milestone/CO when fully paid (trigger on_client_payment):
+  sub payouts queued as awaiting_pm; sales/PM commissions queued awaiting_office; CO commission awaiting_office
+  + co_bonus pending_trigger (released by release_month_end_bonuses); PM closing 1% when projects.completed_at set.
+- payouts.source_key makes every automatic payout idempotent. Flow functions: okay_payout (job's PM),
+  approve_payout / mark_payout_paid / create_clawback (admins). Unsigned sub contract blocks approval.
+- Design contract payouts (60/20, planting plan $350, additional design) are NOT automated yet (no design quotes UI).
+
 ## Logins
 - An admin adds a person as a profile with their email first; when they create a login with that
   email it links automatically (trigger on auth.users). Signups from unknown emails are refused.
