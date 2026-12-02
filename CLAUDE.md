@@ -72,6 +72,19 @@ Planning docs (source of truth for business rules):
 - Design contracts (design_contracts; payments tagged design_stage): designer 60% / salesperson 20% halves at concept
   and final payments; additional design 60%; planting_plan_delivered() $350 once per project.
 
+## Payout controls, job cost, files (supabase/migrations/20261204000000_payout_controls_and_reports.sql)
+- payout_checklist(payout) lists what stands between a sub payment and being paid. Approval is BLOCKED by an unsigned
+  contract, any expired CSLB/GL/WC date on file, or (only if companies.require_lien_waivers, off by default) a missing
+  signed conditional lien waiver. Additional insured and W-9 are warnings only. Lien waiver signing form not built yet.
+- Sub payouts get due_by = queued date + 7 (CA 7-day rule). daily_reminders() (pg_cron 'daily-reminders', 14:00 UTC)
+  makes tasks for office_task_recipients() (admins without receives_owner_tasks = Shamarie): compliance at 60/30/7 days
+  and expired, and overdue sub payments. Idempotent via tasks.source_key.
+- project_cost_summary view powers the ledger cost panel (margin fade, 52/60/61 thresholds) and the Reports WIP table.
+- Quotes: contract_checklist jsonb + client_is_65_plus; "mark sold" is disabled until the California checklist is done
+  (5-day cancellation notice when the client is 65+).
+- Storage bucket project-files (private, 25 MB): <project_id>/<photos|receipts|documents>/<file>; read/add follow
+  can_see_project, receipts staff-only, delete admin-only. App uses signed URLs (app/src/filesData.ts).
+
 ## Leads
 - suggest_salesperson(company) = round robin among active salespeople with in_round_robin (Tim & Mark off by default),
   least recently assigned first. Booked consultation -> task. mark_quote_sent -> follow-up tasks day 2/5/10, closed on sale;

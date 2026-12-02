@@ -22,6 +22,15 @@ const STANDARD_EXCLUSIONS = [
   "Plant replacement after the warranty period or from lack of watering",
 ];
 
+// California home improvement contract items (B&P 7159 etc.): confirmed before a quote can be marked sold.
+const CONTRACT_ITEMS: [string, (is65: boolean) => string][] = [
+  ["cancel", (is65) => `Signed contract includes the ${is65 ? "5" : "3"}-business-day Notice of Cancellation${is65 ? " (client is 65 or older)" : ""}`],
+  ["lien", () => "Mechanics Lien Warning is included in the contract"],
+  ["cslb", () => "CSLB notice and the company's license number are on the contract"],
+  ["dates", () => "Approximate start and completion dates are stated"],
+  ["changes", () => "Client knows every change after signing must be in writing and signed by both"],
+];
+
 const asPriced = (l: QLine): PricedLine => ({ id: l.key, description: l.description, quantity: l.quantity, unit: l.unit,
   unitCost: l.unitCost, unitPrice: l.unitPrice, isOption: l.isOption, optionSelected: l.optionSelected });
 
@@ -190,10 +199,41 @@ export function QuoteBuilder({ s, project, priceBook, subs, canSave, onBack, onS
       {canSave && !locked && (
         confirmSold ? (
           <View style={[s.card, { marginTop: 12, borderColor: theme.primary }]}>
+            <Text style={s.cardTitle}>California contract checklist</Text>
+            {[
+              ["Deposit is within the CSLB limit (10%, max $1,000)", !deposit || deposit.amount <= maxDeposit],
+              ["Payment schedule adds up to the contract", scheduled === t.price],
+              ["Every payment is tied to named work", d.milestones.every((m) => m.name.trim().length > 0)],
+              ["Every sold line has a sub assigned", allLines.filter((l) => !l.isOption || l.optionSelected).every((l) => !!l.subId)],
+            ].map(([label, ok]) => (
+              <Text key={label as string} style={[s.body1, { marginTop: 4 }]}>
+                <Text style={{ color: ok ? theme.good.fg : theme.warn.fg, fontWeight: "800" }}>{ok ? "✓" : "✕"}</Text> {label as string}
+              </Text>
+            ))}
+            <Pressable onPress={() => update((x) => { x.client65 = !x.client65; })} style={[s.chip, { marginTop: 10, alignSelf: "flex-start" }, d.client65 && s.chipOn]}>
+              <Text style={[s.chipText, d.client65 && s.chipTextOn]}>{d.client65 ? "Client is 65 or older ✓" : "Client is 65 or older?"}</Text>
+            </Pressable>
+            {CONTRACT_ITEMS.map(([k, label]) => {
+              const on = !!d.checklist?.[k];
+              return (
+                <Pressable key={k} onPress={() => update((x) => { x.checklist = { ...(x.checklist ?? {}), [k]: !on }; })} style={{ flexDirection: "row", gap: 10, alignItems: "center", paddingVertical: 6 }}>
+                  <View style={[s.checkbox, on && s.checkboxOn]}>{on && <Text style={s.checkmark}>✓</Text>}</View>
+                  <Text style={[s.body1, { flex: 1 }]}>{label(!!d.client65)}</Text>
+                </Pressable>
+              );
+            })}
+            <View style={s.divider} />
             <Text style={s.body1}>Mark this quote sold? This records the client's signature and FiveSTAR/Capital's countersignature,
               marks the project sold, sends each sub their contract and gives the salesperson a job walk task.</Text>
             <View style={s.row}>
-              <Pressable style={s.button} disabled={busy} onPress={sell}><Text style={s.buttonText}>{busy ? "Working…" : "Yes, mark sold"}</Text></Pressable>
+              {(() => {
+                const ready = CONTRACT_ITEMS.every(([k]) => d.checklist?.[k]) && (!deposit || deposit.amount <= maxDeposit) && scheduled === t.price;
+                return (
+                  <Pressable style={[s.button, (!ready || busy) && { opacity: 0.5 }]} disabled={busy || !ready} onPress={sell}>
+                    <Text style={s.buttonText}>{busy ? "Working…" : ready ? "Yes, mark sold" : "Finish the checklist first"}</Text>
+                  </Pressable>
+                );
+              })()}
               <Pressable style={[s.button, s.buttonGhost]} onPress={() => setConfirmSold(false)}><Text style={s.buttonGhostText}>Not yet</Text></Pressable>
             </View>
           </View>

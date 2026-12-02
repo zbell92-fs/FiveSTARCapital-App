@@ -34,17 +34,17 @@ export async function recordPayment(projectId: string, p: { milestoneId?: string
 }
 
 export interface PayoutView {
-  id: string; kind: string; status: string; amount: number; trigger?: string; note?: string; createdAt: string; paidAt?: string;
+  id: string; kind: string; status: string; amount: number; dueBy?: string; trigger?: string; note?: string; createdAt: string; paidAt?: string;
   payee: string; payeeProfileId?: string; projectId?: string; project?: string; company?: string; pmId?: string; paidMethod?: string; checkNumber?: string;
 }
 
 export async function loadPayouts(): Promise<PayoutView[]> {
-  const r = await supabase.from("payouts").select(`id, kind, status, amount, trigger, note, created_at, paid_at, paid_method, check_number,
+  const r = await supabase.from("payouts").select(`id, kind, status, amount, due_by, trigger, note, created_at, paid_at, paid_method, check_number,
       payee_profile_id, project_id, person:profiles!payouts_payee_profile_id_fkey(full_name), sub:subcontractors(company_name),
       project:projects(name, pm_id, client:clients(name), company:companies(slug))`)
     .order("created_at", { ascending: false }).limit(500);
   return (must(r) as Row[]).map((p) => ({
-    id: p.id, kind: p.kind, status: p.status, amount: Number(p.amount), trigger: p.trigger ?? undefined, note: p.note ?? undefined,
+    id: p.id, kind: p.kind, status: p.status, amount: Number(p.amount), dueBy: p.due_by ?? undefined, trigger: p.trigger ?? undefined, note: p.note ?? undefined,
     createdAt: p.created_at, paidAt: p.paid_at ?? undefined, payee: p.person?.full_name ?? p.sub?.company_name ?? "",
     payeeProfileId: p.payee_profile_id ?? undefined, projectId: p.project_id ?? undefined,
     project: p.project ? `${p.project.client?.name ?? ""} · ${p.project.name}` : undefined, company: p.project?.company?.slug,
@@ -80,4 +80,58 @@ export async function recordDesignPayment(projectId: string, designId: string, s
 }
 export async function plantingPlanDelivered(projectId: string, designerId: string) {
   must(await supabase.rpc("planting_plan_delivered", { p_project: projectId, p_designer: designerId }));
+}
+
+// ------------------------------------------------------------------ job cost, WIP, payout checklist
+
+export interface CostSummary {
+  projectId: string; status: string; contract: number; budgetCost: number; coPrice: number; coCost: number; pendingCoCost: number;
+  subContracts: number; receipts: number; subIncurred: number; subPaid: number; billedPaid: number; invoiced: number;
+}
+const toCost = (r: Row): CostSummary => ({
+  projectId: r.project_id, status: r.status, contract: Number(r.contract), budgetCost: Number(r.budget_cost), coPrice: Number(r.co_price),
+  coCost: Number(r.co_cost), pendingCoCost: Number(r.pending_co_cost), subContracts: Number(r.sub_contracts), receipts: Number(r.receipts),
+  subIncurred: Number(r.sub_incurred), subPaid: Number(r.sub_paid), billedPaid: Number(r.billed_paid), invoiced: Number(r.invoiced),
+});
+
+export async function loadCostSummary(projectId: string): Promise<CostSummary | null> {
+  const r = must(await supabase.from("project_cost_summary").select("*").eq("project_id", projectId).maybeSingle()) as Row | null;
+  return r ? toCost(r) : null;
+}
+
+export async function loadWip(companyId: string): Promise<(CostSummary & { client: string; name: string })[]> {
+  const rows = must(await supabase.from("project_cost_summary").select("*").eq("company_id", companyId)
+    .in("status", ["sold", "job_walk", "scheduled", "in_progress", "punch_list"])) as Row[];
+  const ids = rows.map((r) => r.project_id);
+  const names = ids.length ? must(await supabase.from("projects").select("id, name, client:clients(name)").in("id", ids)) as Row[] : [];
+  return rows.map((r) => ({ ...toCost(r), client: names.find((n) => n.id === r.project_id)?.client?.name ?? "", name: names.find((n) => n.id === r.project_id)?.name ?? "" }));
+}
+
+/** The job's money picture, derived from the cost summary. */
+export function costPicture(c: CostSummary) {
+  const revised = c.contract + c.coPrice;
+  const estCost = c.budgetCost + c.coCost;
+  const committed = c.subContracts + c.coCost + c.receipts;
+  const forecastCost = Math.max(estCost, committed) + c.pendingCoCost;
+  const incurred = c.subIncurred + c.receipts;
+  const saleCostPct = c.contract ? c.budgetCost / c.contract : null;
+  const forecastCostPct = revised ? forecastCost / revised : null;
+  const pctComplete = forecastCost ? Math.min(1, incurred / forecastCost) : 0;
+  const earned = Math.round(pctComplete * revised);
+  const billed = Math.max(c.invoiced, c.billedPaid);
+  return {
+    revised, estCost, committed, forecastCost, incurred, paid: c.subPaid + c.receipts,
+    saleCostPct, forecastCostPct, fadePoints: saleCostPct !== null && forecastCostPct !== null ? (forecastCostPct - saleCostPct) * 100 : 0,
+    profit: revised - forecastCost, pctComplete, earned, billed, overUnder: billed - earned,
+  };
+}
+
+export interface CheckItem { name: string; ok: boolean; blocking: boolean; detail: string }
+export async function payoutChecklist(payoutId: string): Promise<CheckItem[]> {
+  const rows = must(await supabase.rpc("payout_checklist", { p_payout: payoutId })) as Row[];
+  return (rows ?? []).map((r) => ({ name: r.check_name, ok: r.ok, blocking: r.blocking, detail: r.detail }));
+}
+
+export async function companyIdFor(slug: string): Promise<string> {
+  return (must(await supabase.from("companies").select("id").eq("slug", slug).single()) as Row).id as string;
 }

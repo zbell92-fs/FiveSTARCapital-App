@@ -537,3 +537,35 @@ do $$ begin
   assert reply_to_for('22222222-0000-0000-0000-000000000006', (select id from projects where client_id = '55555555-0000-0000-0000-000000000099')) = 'zach@capitallandscape.com', 'Capital job should reply to Capital email';
 end $$;
 \echo 'COMPANY EMAIL CHECKS PASSED'
+
+-- 24. Build Now controls: checklist, expired insurance blocks payout, 7-day clock, reminders, cost summary.
+do $$ declare po uuid; begin
+  select id into po from payouts where kind = 'sub_payment' and payee_sub_id = '33333333-0000-0000-0000-000000000002' and status = 'paid' limit 1;
+  assert (select count(*) from payout_checklist(po)) >= 7, 'checklist should list the checks';
+end $$;
+-- expired general liability on a signed sub blocks approval
+update subcontractors set insurance_gl_expires = current_date - 1 where id = '33333333-0000-0000-0000-000000000005';
+update sub_contracts set status = 'signed', signed_at = now() where subcontractor_id = '33333333-0000-0000-0000-000000000005'
+   and project_id = (select id from projects where client_id = '55555555-0000-0000-0000-000000000099');
+do $$ declare po uuid; begin
+  select id into po from payouts where kind = 'sub_payment' and payee_sub_id = '33333333-0000-0000-0000-000000000005' and status = 'awaiting_office'
+     and project_id = (select id from projects where client_id = '55555555-0000-0000-0000-000000000099');
+  begin update payouts set status = 'approved' where id = po; raise exception 'expired insurance approved';
+  exception when raise_exception then if sqlerrm not like '%general liability insurance expired%' then raise; end if; end;
+  assert (select due_by from payouts where id = po) = current_date + 7, 'sub payout should be due in 7 days';
+end $$;
+-- reminders: expired GL -> office task (Shamarie, not Tim); overdue payout -> task
+update payouts set due_by = current_date - 1 where kind = 'sub_payment' and status = 'awaiting_office';
+do $$ begin
+  assert daily_reminders() >= 2, 'reminders should create tasks';
+  assert exists (select 1 from tasks where source = 'compliance' and assignee_id = '22222222-0000-0000-0000-000000000002'), 'Shamarie should get compliance task';
+  assert not exists (select 1 from tasks where source = 'compliance' and assignee_id = 'aaaaaaaa-1111-1111-1111-111111111111'), 'Tim should not get compliance tasks';
+  assert exists (select 1 from tasks where source = 'sub_pay_overdue'), 'overdue sub payment task missing';
+  assert daily_reminders() = 0, 'reminders must not repeat the same day';
+end $$;
+-- cost summary for the Capital test job: contract 9,250, budget cost 4,500
+do $$ begin
+  assert (select contract from project_cost_summary s join projects p on p.id = s.project_id where p.client_id = '55555555-0000-0000-0000-000000000099') = 925000, 'contract';
+  assert (select budget_cost from project_cost_summary s join projects p on p.id = s.project_id where p.client_id = '55555555-0000-0000-0000-000000000099') = 450000, 'budget cost';
+end $$;
+\echo 'BUILD NOW CHECKS PASSED'

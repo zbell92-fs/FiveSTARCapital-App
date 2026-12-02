@@ -364,11 +364,12 @@ export interface QSection { key: string; name: string; lines: QLine[] }
 export interface QMilestone { key: string; name: string; amount: number; isDeposit: boolean }
 export interface QuoteDraft {
   quoteId?: string; status: string; sections: QSection[]; exclusions: string[]; milestones: QMilestone[];
+  checklist?: Record<string, boolean>; client65?: boolean;
 }
 
 export async function loadQuote(projectId: string): Promise<QuoteDraft> {
   const { data: quotes, error } = await supabase.from("quotes")
-    .select("id, status, created_at, quote_sections(id, name, sort), quote_lines(*), quote_exclusions(text)")
+    .select("id, status, created_at, contract_checklist, client_is_65_plus, quote_sections(id, name, sort), quote_lines(*), quote_exclusions(text)")
     .eq("project_id", projectId).eq("kind", "install").neq("status", "superseded")
     .order("created_at", { ascending: false }).limit(1);
   if (error) throw new Error(error.message);
@@ -388,7 +389,8 @@ export async function loadQuote(projectId: string): Promise<QuoteDraft> {
     .map((sec: Row) => ({ key: sec.id, name: sec.name, lines: lines.filter((l) => l.section_id === sec.id).map(toQ) }));
   const loose = lines.filter((l) => !l.section_id);
   if (loose.length) sections.push({ key: "loose", name: "Other", lines: loose.map(toQ) });
-  return { quoteId: q.id, status: q.status, sections, exclusions: (q.quote_exclusions ?? []).map((e: Row) => e.text), milestones };
+  return { quoteId: q.id, status: q.status, sections, exclusions: (q.quote_exclusions ?? []).map((e: Row) => e.text), milestones,
+    checklist: q.contract_checklist ?? {}, client65: !!q.client_is_65_plus };
 }
 
 /** Saves a draft quote (replaces its sections, lines, exclusions and the project's payment schedule). */
@@ -424,6 +426,7 @@ export async function saveQuote(projectId: string, d: QuoteDraft): Promise<strin
     }
   }
   if (d.exclusions.length) must(await supabase.from("quote_exclusions").insert(d.exclusions.map((text) => ({ quote_id: quoteId, text }))));
+  must(await supabase.from("quotes").update({ contract_checklist: d.checklist ?? {}, client_is_65_plus: !!d.client65 }).eq("id", quoteId));
   return quoteId!;
 }
 

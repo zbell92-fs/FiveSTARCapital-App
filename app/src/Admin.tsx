@@ -126,6 +126,8 @@ export function SubsPage({ s, canEdit, isAdmin }: { s: S; canEdit: boolean; isAd
   if (!data) return <ActivityIndicator color={theme.primary} />;
   const status = (x: SubFull) => {
     const dates = [x.licenseExpires, x.glExpires, x.wcExpires].filter(Boolean) as string[];
+    const first0 = dates.sort()[0];
+    if (first0 && first0 < today()) return { label: `Expired ${first0}: payments on hold`, style: s.warn };
     if (dates.length < 3 || !x.w9) return { label: "Missing documents", style: s.notice };
     const first = dates.sort()[0]!;
     if (first < today()) return { label: `Expired ${first}`, style: s.warn };
@@ -142,7 +144,7 @@ export function SubsPage({ s, canEdit, isAdmin }: { s: S; canEdit: boolean; isAd
     <View style={{ maxWidth: 1100 }}>
       <View style={s.titleRow}>
         <Text style={s.title}>Subcontractors</Text>
-        {isAdmin && <Pressable style={[s.button, { marginTop: 0 }]} onPress={() => setEdit({ companyName: "", trades: [], w9: false, active: true })}><Text style={s.buttonText}>+ New sub</Text></Pressable>}
+        {isAdmin && <Pressable style={[s.button, { marginTop: 0 }]} onPress={() => setEdit({ companyName: "", trades: [], w9: false, additionalInsured: false, active: true })}><Text style={s.buttonText}>+ New sub</Text></Pressable>}
       </View>
       <Text style={s.muted}>Keep license and insurance dates current. Expired documents show a warning here and on the home page.</Text>
       {problem && <Text style={[s.badge, s.warn]}>{problem}</Text>}
@@ -166,6 +168,7 @@ export function SubsPage({ s, canEdit, isAdmin }: { s: S; canEdit: boolean; isAd
             onPress={() => setEdit({ ...edit, trades: edit.trades.includes(t) ? edit.trades.filter((x) => x !== t) : [...edit.trades, t] })} />)}</View>
           <View style={s.rowWrap}>
             <Chip s={s} label={edit.w9 ? "W-9 on file ✓" : "No W-9 yet"} on={edit.w9} onPress={() => setEdit({ ...edit, w9: !edit.w9 })} />
+            <Chip s={s} label={edit.additionalInsured ? "Additional insured endorsement ✓" : "No additional insured endorsement"} on={edit.additionalInsured} onPress={() => setEdit({ ...edit, additionalInsured: !edit.additionalInsured })} />
             <Chip s={s} label={edit.active ? "Active" : "Inactive"} on={edit.active} onPress={() => setEdit({ ...edit, active: !edit.active })} />
           </View>
           <View style={s.row}>

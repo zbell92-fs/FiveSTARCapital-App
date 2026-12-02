@@ -25,13 +25,15 @@ import { DesignTab, PayoutsPage, ProjectMoneyTab } from "./src/Money";
 import { PriceBookPage, SubsPage, TeamPage } from "./src/Admin";
 import { LeadsPage } from "./src/Leads";
 import { ViewAsBanner, ViewAsPicker } from "./src/ViewAs";
+import { PhotosTab } from "./src/Photos";
+import { CostPanel, ReportsPage } from "./src/Reports";
 import { Platform } from "react-native";
 import { supabase } from "./src/supabase";
 import { SignIn } from "./src/SignIn";
 import { makeTheme, ThemeContext, useTheme } from "./src/theme";
 import { makeStyles, type S } from "./src/styles";
 
-type Screen = { name: "home" } | { name: "leads" } | { name: "payouts" } | { name: "priceBook" } | { name: "subs" } | { name: "team" } | { name: "more" } | { name: "projects" } | { name: "newProject" } | { name: "project"; id: string } | { name: "changeOrder"; id: string } | { name: "quote"; id: string };
+type Screen = { name: "home" } | { name: "reports" } | { name: "leads" } | { name: "payouts" } | { name: "priceBook" } | { name: "subs" } | { name: "team" } | { name: "more" } | { name: "projects" } | { name: "newProject" } | { name: "project"; id: string } | { name: "changeOrder"; id: string } | { name: "quote"; id: string };
 type Mode = "loading" | "signedOut" | "live" | "sample";
 
 const pct = (v: number | null) => (v === null ? "–" : `${(v * 100).toFixed(1)}%`);
@@ -126,13 +128,13 @@ function App() {
   if (mode === "signedOut") return <SignIn onPreview={startSample} />;
 
   const project = "id" in screen ? projects.find((p) => p.id === screen.id) : undefined;
-  const switchCompany = (c: CompanySlug) => { setCompany(c); setScreen(["home", "leads", "payouts", "subs", "priceBook", "team", "more"].includes(screen.name) ? screen : { name: "projects" }); setToast(null); };
+  const switchCompany = (c: CompanySlug) => { setCompany(c); setScreen(["home", "reports", "leads", "payouts", "subs", "priceBook", "team", "more"].includes(screen.name) ? screen : { name: "projects" }); setToast(null); };
 
-  const NAV: Record<string, Screen["name"]> = { Home: "home", Leads: "leads", Projects: "projects", Payouts: "payouts", Subcontractors: "subs", "Price book": "priceBook", Team: "team", More: "more" };
-  const topLevel = ["home", "leads", "payouts", "subs", "priceBook", "team", "more"];
+  const NAV: Record<string, Screen["name"]> = { Home: "home", Reports: "reports", Leads: "leads", Projects: "projects", Payouts: "payouts", Subcontractors: "subs", "Price book": "priceBook", Team: "team", More: "more" };
+  const topLevel = ["home", "reports", "leads", "payouts", "subs", "priceBook", "team", "more"];
   const go = (label: string) => setScreen({ name: NAV[label] ?? "projects" } as Screen);
   const isActive = (label: string) => (label === "Projects" ? !topLevel.includes(screen.name)
-    : label === "More" ? ["more", "subs", "priceBook", "team", "leads"].includes(screen.name) : screen.name === NAV[label]);
+    : label === "More" ? ["more", "subs", "priceBook", "team", "leads", "reports"].includes(screen.name) : screen.name === NAV[label]);
   const isAdminUser = mode === "live" && !!me?.roles.includes("admin");
   const canViewAs = mode === "live" && (!!me?.viewingAs || isAdminUser);
   const viewAs = async (pid: string, name: string) => {
@@ -161,6 +163,7 @@ function App() {
           onToggleTask={async (id, done) => { setTasks(tasks.map((x) => (x.id === id ? { ...x, status: done ? "done" : "open" } : x))); await setTaskDone(id, done); setTasks(await loadTasks()); }}
           onReviewCO={async (id) => { await markChangeOrderReviewed(id); await loadLive(); setToast("Change order marked reviewed"); }} />
       )}
+      {screen.name === "reports" && <ReportsPage s={s} company={company} canEdit={mode === "live"} onOpenProject={(id) => setScreen({ name: "project", id })} />}
       {screen.name === "leads" && <LeadsPage s={s} company={company} canEdit={mode === "live"} wide={wide}
         onOpenProject={async (id) => { await loadLive(); setScreen({ name: "project", id }); }} />}
       {screen.name === "priceBook" && <PriceBookPage s={s} canEdit={mode === "live"} isAdmin={isAdminUser} />}
@@ -169,7 +172,7 @@ function App() {
       {screen.name === "more" && (
         <View>
           <Text style={s.title}>More</Text>
-          {["Leads", "Subcontractors", "Price book", ...(isAdminUser ? ["Team"] : [])].map((l) => (
+          {["Leads", "Reports", "Subcontractors", "Price book", ...(isAdminUser ? ["Team"] : [])].map((l) => (
             <Pressable key={l} onPress={() => go(l)} style={[s.card, s.titleRow]}><Text style={s.cardTitle}>{l}</Text><Text style={s.muted}>›</Text></Pressable>
           ))}
           {canViewAs && (
@@ -217,7 +220,7 @@ function App() {
 
   if (wide) {
     const nav: [string, boolean][] = [["Home", true], ["Leads", true], ["Projects", true], ["Change orders", false], ["Payouts", true],
-      ["Subcontractors", true], ["Price book", true], ...(isAdminUser || mode === "sample" ? [["Team", true]] as [string, boolean][] : []), ["Reports", false]];
+      ["Subcontractors", true], ["Price book", true], ...(isAdminUser || mode === "sample" ? [["Team", true]] as [string, boolean][] : []), ["Reports", true]];
     return (
       <ThemeContext.Provider value={theme}>
         <StatusBar style={dark ? "light" : "dark"} />
@@ -402,7 +405,7 @@ function ProjectTable({ projects, s, onOpen, onRefresh, onNew }:
 
 function ProjectDetail({ project, s, wide, canEdit, subs, onBack, onNewCO, onQuote, onChanged }: { project: ProjectView; s: S; wide: boolean; canEdit: boolean; subs: SubOption[]; onBack: () => void; onNewCO: () => void; onQuote: () => void; onChanged: () => void }) {
   const c = COMPANIES[project.company];
-  const [tab, setTab] = useState<"overview" | "ledger" | "money" | "design" | "subs" | "cos" | FieldTab>(wide ? "ledger" : "overview");
+  const [tab, setTab] = useState<"overview" | "ledger" | "money" | "design" | "photos" | "subs" | "cos" | FieldTab>(wide ? "ledger" : "overview");
   const signedCOs = project.changeOrders.filter((co) => co.signed);
   const subName = Object.fromEntries(project.subs.map((x) => [x.id, x.name]));
   const ledger = projectLedger(
@@ -415,7 +418,7 @@ function ProjectDetail({ project, s, wide, canEdit, subs, onBack, onNewCO, onQuo
   const tabs: [typeof tab, string][] = [
     ...(wide ? [] : [["overview", "Overview"]] as [typeof tab, string][]),
     ["ledger", "Ledger"], ["money", "Money"], ["design", "Design"], ["subs", `Subs ${project.subs.length}`], ["cos", wide ? `Change orders ${project.changeOrders.length}` : `COs ${project.changeOrders.length}`],
-    ["schedule", "Schedule"], ["field", "Field log"], ["punch", "Punch list"], ["permits", "Permits"], ["warranty", "Warranty"]];
+    ["schedule", "Schedule"], ["photos", "Photos"], ["field", "Field log"], ["punch", "Punch list"], ["permits", "Permits"], ["warranty", "Warranty"]];
   const activeTab = wide && tab === "overview" ? "ledger" : tab;
 
   const hero = (
@@ -447,6 +450,7 @@ function ProjectDetail({ project, s, wide, canEdit, subs, onBack, onNewCO, onQuo
   const isField = ["schedule", "field", "punch", "permits", "warranty"].includes(activeTab);
   const tabContent = (
     <>
+      {activeTab === "photos" && <PhotosTab s={s} projectId={project.id} canEdit={canEdit} isStaff={canEdit} />}
       {activeTab === "design" && <DesignTab s={s} project={project} canEdit={canEdit} company={project.company} />}
       {activeTab === "money" && <ProjectMoneyTab s={s} project={project} canEdit={canEdit} onChanged={onChanged} />}
       {isField && <ProjectField s={s} project={project} subs={subs} canEdit={canEdit} tab={activeTab as FieldTab} onNewCO={onNewCO} />}
@@ -464,6 +468,7 @@ function ProjectDetail({ project, s, wide, canEdit, subs, onBack, onNewCO, onQuo
           {warning}
         </View>
       )}
+      {activeTab === "ledger" && <CostPanel s={s} projectId={project.id} canEdit={canEdit} />}
       {activeTab === "ledger" && (
         <View style={wide ? s.gridTwo : { marginTop: 4 }}>
           <View style={wide && s.gridItem}><LedgerCard s={s} name="Client" row={ledger.client} /></View>

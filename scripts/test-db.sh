@@ -10,5 +10,6 @@ run_pg "$PGB/pg_ctl -D $D/data status >/dev/null 2>&1 || { rm -rf $D && mkdir -p
 P="psql -h $D -p 54329 -U postgres -v ON_ERROR_STOP=1 -q"
 $P -c "drop database if exists fsc_test" -c "create database fsc_test"
 for f in "$ROOT"/supabase/test/local_shim.sql "$ROOT"/supabase/migrations/*.sql "$ROOT"/supabase/seed.sql "$ROOT"/supabase/test/checks.sql; do
+  grep -q "live Supabase only" "$f" && continue  # needs Supabase-only features (pg_cron, storage)
   $P -d fsc_test -f "$f"
 done

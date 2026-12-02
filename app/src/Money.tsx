@@ -10,6 +10,7 @@ import {
   approvePayout, createClawback, loadPayouts, loadProjectMoney, markPayoutPaid, okayPayout, recordPayment, releaseBonuses,
   setMilestoneStatus, type PayoutView, type ProjectMoney,
   createDesign, loadDesign, plantingPlanDelivered, recordDesignPayment, type DesignContract,
+  payoutChecklist, type CheckItem,
 } from "./moneyData";
 
 const whole = (c: number) => (c / 100).toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
@@ -149,6 +150,7 @@ export function PayoutsPage({ s, me, company, people, projects }: { s: S; me: Me
 
   const Row = ({ p, actions }: { p: PayoutView; actions?: React.ReactNode }) => (
     <View style={s.card}>
+      {p.kind === "sub_payment" && p.dueBy && p.status !== "paid" && <DueBadge s={s} dueBy={p.dueBy} />}
       <View style={s.titleRow}>
         <View style={{ flex: 1 }}>
           <Text style={s.cardTitle}>{p.payee}</Text>
@@ -157,6 +159,7 @@ export function PayoutsPage({ s, me, company, people, projects }: { s: S; me: Me
         </View>
         <Text style={[s.money, p.amount < 0 && { color: theme.warn.fg }]}>{formatUSD(p.amount)}</Text>
       </View>
+      {p.kind === "sub_payment" && p.status !== "paid" && <Checklist s={s} payoutId={p.id} />}
       {actions}
     </View>
   );
@@ -231,6 +234,39 @@ export function PayoutsPage({ s, me, company, people, projects }: { s: S; me: Me
           ))}
         </>
       )}
+    </View>
+  );
+}
+
+function DueBadge({ s, dueBy }: { s: S; dueBy: string }) {
+  const days = Math.round((new Date(`${dueBy}T12:00:00`).getTime() - Date.now()) / 86400000);
+  return (
+    <Text style={[s.badge, { marginTop: 0, marginBottom: 6 }, days < 0 ? s.warn : days <= 2 ? s.notice : s.info]}>
+      {days < 0 ? `Overdue ${-days} day${days === -1 ? "" : "s"} (CA 7-day rule)` : days === 0 ? "Due today (CA 7-day rule)" : `Due in ${days} day${days === 1 ? "" : "s"}`}
+    </Text>
+  );
+}
+
+function Checklist({ s, payoutId }: { s: S; payoutId: string }) {
+  const theme = useTheme();
+  const [items, setItems] = useState<CheckItem[] | null>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => { payoutChecklist(payoutId).then(setItems).catch(() => setItems([])); }, [payoutId]);
+  if (!items) return null;
+  const blockers = items.filter((i) => !i.ok && i.blocking);
+  const warnings = items.filter((i) => !i.ok && !i.blocking);
+  return (
+    <View style={{ marginTop: 8 }}>
+      <Pressable onPress={() => setOpen(!open)}>
+        <Text style={[s.statLabel, { fontWeight: "700", color: blockers.length ? theme.warn.fg : warnings.length ? theme.notice.fg : theme.good.fg }]}>
+          {blockers.length ? `On hold: ${blockers.map((b) => b.name).join(", ")}` : warnings.length ? `Ready, ${warnings.length} item(s) to check` : "Ready to pay ✓"} {open ? "▲" : "▼"}
+        </Text>
+      </Pressable>
+      {open && items.map((i) => (
+        <Text key={i.name} style={[s.statLabel, { marginTop: 2 }]}>
+          <Text style={{ color: i.ok ? theme.good.fg : i.blocking ? theme.warn.fg : theme.notice.fg, fontWeight: "800" }}>{i.ok ? "✓" : i.blocking ? "✕" : "!"}</Text> {i.name}: {i.detail}
+        </Text>
+      ))}
     </View>
   );
 }

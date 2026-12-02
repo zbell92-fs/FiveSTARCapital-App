@@ -19,18 +19,18 @@ export async function savePriceItem(i: PriceItem) {
 }
 
 export interface SubFull { id?: string; companyName: string; contactName?: string; email?: string; phone?: string; cslbLicense?: string; trades: string[];
-  licenseExpires?: string; glExpires?: string; wcExpires?: string; w9: boolean; active: boolean }
+  licenseExpires?: string; glExpires?: string; wcExpires?: string; w9: boolean; additionalInsured: boolean; active: boolean }
 
 export async function loadSubsFull(): Promise<SubFull[]> {
   const rows = must(await supabase.from("subcontractors").select("*").order("company_name")) as Row[];
   return rows.map((r) => ({ id: r.id, companyName: r.company_name, contactName: r.contact_name ?? undefined, email: r.email ?? undefined, phone: r.phone ?? undefined,
     cslbLicense: r.cslb_license ?? undefined, trades: r.trades ?? [], licenseExpires: r.license_expires ?? undefined, glExpires: r.insurance_gl_expires ?? undefined,
-    wcExpires: r.insurance_wc_expires ?? undefined, w9: r.w9_on_file, active: r.active }));
+    wcExpires: r.insurance_wc_expires ?? undefined, w9: r.w9_on_file, additionalInsured: r.additional_insured, active: r.active }));
 }
 export async function saveSub(x: SubFull) {
   const row = { company_name: x.companyName.trim(), contact_name: x.contactName?.trim() || null, email: x.email?.trim() || null, phone: x.phone?.trim() || null,
     cslb_license: x.cslbLicense?.trim() || null, trades: x.trades, license_expires: x.licenseExpires || null, insurance_gl_expires: x.glExpires || null,
-    insurance_wc_expires: x.wcExpires || null, w9_on_file: x.w9, active: x.active };
+    insurance_wc_expires: x.wcExpires || null, w9_on_file: x.w9, additional_insured: x.additionalInsured, active: x.active };
   must(x.id ? await supabase.from("subcontractors").update(row).eq("id", x.id) : await supabase.from("subcontractors").insert(row));
 }
 
