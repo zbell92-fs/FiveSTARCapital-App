@@ -30,6 +30,8 @@ Planning docs (source of truth for business rules):
 - Change order commission is a % of CO PRICE: cost < 52% → 15% (10% when paid + 5% month-end bonus);
   52–61% inclusive → 10%; > 61% → none. Scott Armstrong: 25% (20 + 5) / 20%. Rates are per-person settings.
 - PMs approve change orders; Tim is flagged on > 61% cost and on internal (absorbed) COs.
+- Owner hand-offs (assign PM & sub, flagged CO reviews, warranty after 90 days) go ONLY to profiles with
+  receives_owner_tasks = true (Tim), not all admins. Shamarie handles payout final approval, not these.
 - Sales: 8% (Erik Peri 9%, Mark Chester 0) — half at first non-deposit payment, half at completion;
   jobs > $50k in thirds (first non-deposit / midpoint milestone / completion). Docked by an admin-set %
   when job cost > 60%.

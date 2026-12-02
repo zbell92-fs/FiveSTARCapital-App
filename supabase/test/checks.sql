@@ -159,8 +159,10 @@ end $$;
 
 -- 13. Tasks: flagged change orders create review tasks for admins; people only see their own tasks.
 do $$ begin
-  assert (select count(*) from tasks where source = 'co_flagged') = 2,   -- CO 2 above was flagged; 2 admins
-    format('expected 2 review tasks, got %s', (select count(*) from tasks where source = 'co_flagged'));
+  assert (select count(*) from tasks where source = 'co_flagged') = 1,   -- CO 2 above was flagged; only Tim (GM) gets it
+    format('expected 1 review task, got %s', (select count(*) from tasks where source = 'co_flagged'));
+  assert not exists (select 1 from tasks where source = 'co_flagged' and assignee_id = '22222222-0000-0000-0000-000000000002'),
+    'Shamarie should not get owner hand-offs';
 end $$;
 set role authenticated;
 set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000006'; -- Zachary assigns Bailey a task
@@ -311,7 +313,7 @@ do $$ declare pid uuid; begin
   select id into pid from projects where client_id = '55555555-0000-0000-0000-000000000099';
   assert (select status from tasks where source = 'job_walk' and project_id = pid) = 'done', 'job walk task should close';
   assert (select status from projects where id = pid) = 'job_walk', 'project should move to job walk';
-  assert (select count(*) from tasks where source = 'assign_pm' and project_id = pid and status = 'open') >= 1, 'admins should get assign-PM task';
+  assert (select count(*) from tasks where source = 'assign_pm' and project_id = pid and status = 'open') = 1, 'only Tim should get the assign-PM task';
   update projects set pm_id = '22222222-0000-0000-0000-000000000007' where id = pid; -- Ryan assigned
   assert (select count(*) from tasks where source = 'assign_pm' and project_id = pid and status = 'open') = 0, 'assign-PM task should close';
 end $$;

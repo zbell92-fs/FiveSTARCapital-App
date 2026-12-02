@@ -35,6 +35,9 @@ insert into profiles (id, full_name, initials, is_contractor) values
  ('22222222-0000-0000-0000-000000000021', 'Kent Malonson', 'KM', true),
  ('22222222-0000-0000-0000-000000000022', 'Marshall Rullman', 'MR', true);
 
+-- Tim (GM) receives owner hand-offs (assign PM & sub, flagged change orders, late warranty calls).
+update profiles set receives_owner_tasks = true where full_name = 'Tim Bell';
+
 -- Roles. Shared staff get both companies.
 insert into memberships (profile_id, company_id, role)
 select p, c, r::app_role from (values
