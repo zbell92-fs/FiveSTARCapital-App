@@ -60,8 +60,12 @@ Planning docs (source of truth for business rules):
 ## Logins
 - An admin adds a person as a profile with their email first; when they create a login with that
   email it links automatically (trigger on auth.users). Signups from unknown emails are refused.
-- Email confirmation is on. Supabase auth `site_url` is still localhost until the web app is hosted.
+- Email confirmation is on. Supabase auth site_url = https://fivestarcapital.vercel.app
+
+## Hosting
+- Web app: https://fivestarcapital.vercel.app (Vercel project `fivestarcapital`, account zbell92-fs).
+- Deploy with `scripts/deploy-web.sh` (uploads only the built site; token injected by the environment proxy).
+- Vercel deployment protection: production domain public, deployment URLs/previews protected.
 
 ## Next up
-Host the web app (then set Supabase site_url/redirects); Phase 1 screens
-(projects, change orders, sub contracts, sub portal signing) writing to the database.
+Phase 1 screens (projects, change orders, sub contracts, sub portal signing) writing to the database.

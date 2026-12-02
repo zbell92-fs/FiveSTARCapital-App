@@ -1,0 +1,2 @@
+{ "buildCommand": "", "outputDirectory": ".", "framework": null,
+  "rewrites": [{ "source": "/((?!_expo/).*)", "destination": "/index.html" }] }
