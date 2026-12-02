@@ -23,13 +23,14 @@ import { SignPage } from "./src/SignPage";
 import { ProjectField, type FieldTab } from "./src/ProjectField";
 import { PayoutsPage, ProjectMoneyTab } from "./src/Money";
 import { PriceBookPage, SubsPage, TeamPage } from "./src/Admin";
+import { LeadsPage } from "./src/Leads";
 import { Platform } from "react-native";
 import { supabase } from "./src/supabase";
 import { SignIn } from "./src/SignIn";
 import { makeTheme, ThemeContext, useTheme } from "./src/theme";
 import { makeStyles, type S } from "./src/styles";
 
-type Screen = { name: "home" } | { name: "payouts" } | { name: "priceBook" } | { name: "subs" } | { name: "team" } | { name: "more" } | { name: "projects" } | { name: "newProject" } | { name: "project"; id: string } | { name: "changeOrder"; id: string } | { name: "quote"; id: string };
+type Screen = { name: "home" } | { name: "leads" } | { name: "payouts" } | { name: "priceBook" } | { name: "subs" } | { name: "team" } | { name: "more" } | { name: "projects" } | { name: "newProject" } | { name: "project"; id: string } | { name: "changeOrder"; id: string } | { name: "quote"; id: string };
 type Mode = "loading" | "signedOut" | "live" | "sample";
 
 const pct = (v: number | null) => (v === null ? "–" : `${(v * 100).toFixed(1)}%`);
@@ -123,13 +124,13 @@ function App() {
   if (mode === "signedOut") return <SignIn onPreview={startSample} />;
 
   const project = "id" in screen ? projects.find((p) => p.id === screen.id) : undefined;
-  const switchCompany = (c: CompanySlug) => { setCompany(c); setScreen(["home", "payouts", "subs", "priceBook", "team", "more"].includes(screen.name) ? screen : { name: "projects" }); setToast(null); };
+  const switchCompany = (c: CompanySlug) => { setCompany(c); setScreen(["home", "leads", "payouts", "subs", "priceBook", "team", "more"].includes(screen.name) ? screen : { name: "projects" }); setToast(null); };
 
-  const NAV: Record<string, Screen["name"]> = { Home: "home", Projects: "projects", Payouts: "payouts", Subcontractors: "subs", "Price book": "priceBook", Team: "team", More: "more" };
-  const topLevel = ["home", "payouts", "subs", "priceBook", "team", "more"];
+  const NAV: Record<string, Screen["name"]> = { Home: "home", Leads: "leads", Projects: "projects", Payouts: "payouts", Subcontractors: "subs", "Price book": "priceBook", Team: "team", More: "more" };
+  const topLevel = ["home", "leads", "payouts", "subs", "priceBook", "team", "more"];
   const go = (label: string) => setScreen({ name: NAV[label] ?? "projects" } as Screen);
   const isActive = (label: string) => (label === "Projects" ? !topLevel.includes(screen.name)
-    : label === "More" ? ["more", "subs", "priceBook", "team"].includes(screen.name) : screen.name === NAV[label]);
+    : label === "More" ? ["more", "subs", "priceBook", "team", "leads"].includes(screen.name) : screen.name === NAV[label]);
   const isAdminUser = mode === "live" && !!me?.roles.includes("admin");
   const newProject = () => (mode === "live" ? setScreen({ name: "newProject" }) : setToast("Sign in to create projects. The sample preview doesn't save."));
   const signOut = () => (mode === "sample" ? setMode("signedOut") : supabase.auth.signOut());
@@ -144,13 +145,15 @@ function App() {
           onToggleTask={async (id, done) => { setTasks(tasks.map((x) => (x.id === id ? { ...x, status: done ? "done" : "open" } : x))); await setTaskDone(id, done); setTasks(await loadTasks()); }}
           onReviewCO={async (id) => { await markChangeOrderReviewed(id); await loadLive(); setToast("Change order marked reviewed"); }} />
       )}
+      {screen.name === "leads" && <LeadsPage s={s} company={company} canEdit={mode === "live"} wide={wide}
+        onOpenProject={async (id) => { await loadLive(); setScreen({ name: "project", id }); }} />}
       {screen.name === "priceBook" && <PriceBookPage s={s} canEdit={mode === "live"} isAdmin={isAdminUser} />}
       {screen.name === "subs" && <SubsPage s={s} canEdit={mode === "live"} isAdmin={isAdminUser} />}
       {screen.name === "team" && <TeamPage s={s} canEdit={mode === "live"} isAdmin={isAdminUser} selfId={me?.id} />}
       {screen.name === "more" && (
         <View>
           <Text style={s.title}>More</Text>
-          {["Subcontractors", "Price book", ...(isAdminUser ? ["Team"] : [])].map((l) => (
+          {["Leads", "Subcontractors", "Price book", ...(isAdminUser ? ["Team"] : [])].map((l) => (
             <Pressable key={l} onPress={() => go(l)} style={[s.card, s.titleRow]}><Text style={s.cardTitle}>{l}</Text><Text style={s.muted}>›</Text></Pressable>
           ))}
           <Pressable onPress={() => setDark(!dark)} style={[s.card, s.titleRow]}><Text style={s.cardTitle}>{dark ? "Light mode" : "Dark mode"}</Text><Text style={s.muted}>{dark ? "☀" : "☾"}</Text></Pressable>
@@ -192,7 +195,7 @@ function App() {
 
 
   if (wide) {
-    const nav: [string, boolean][] = [["Home", true], ["Projects", true], ["Leads", false], ["Change orders", false], ["Payouts", true],
+    const nav: [string, boolean][] = [["Home", true], ["Leads", true], ["Projects", true], ["Change orders", false], ["Payouts", true],
       ["Subcontractors", true], ["Price book", true], ...(isAdminUser || mode === "sample" ? [["Team", true]] as [string, boolean][] : []), ["Reports", false]];
     return (
       <ThemeContext.Provider value={theme}>

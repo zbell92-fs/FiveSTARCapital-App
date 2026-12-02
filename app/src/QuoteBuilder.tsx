@@ -5,6 +5,7 @@ import { cslbMaxDeposit, formatUSD, totals, type PricedLine } from "@fsc/core";
 import type { S } from "./styles";
 import { useTheme } from "./theme";
 import type { PriceBookItem } from "./sampleData";
+import { markQuoteSent } from "./leadsData";
 import { loadQuote, markQuoteSold, saveQuote, type ProjectView, type QLine, type QMilestone, type QuoteDraft, type SubOption } from "./data";
 
 const whole = (c: number) => (c / 100).toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
@@ -90,7 +91,7 @@ export function QuoteBuilder({ s, project, priceBook, subs, canSave, onBack, onS
           <Text style={s.title}>{locked ? "Sold quote" : "Quote"}</Text>
           <Text style={s.muted}>{project.client} · {project.name}</Text>
         </View>
-        <Text style={[s.statusPill]}>{locked ? "Signed & countersigned" : d.quoteId ? "Draft" : "New"}</Text>
+        <Text style={[s.statusPill]}>{locked ? "Signed & countersigned" : d.status === "sent" ? "Sent to client" : d.quoteId ? "Draft" : "New"}</Text>
       </View>
 
       <View style={[s.statRow, { flexWrap: "wrap" }]}>
@@ -199,6 +200,13 @@ export function QuoteBuilder({ s, project, priceBook, subs, canSave, onBack, onS
         ) : (
           <View style={s.row}>
             <Pressable style={[s.button, busy && { opacity: 0.6 }]} disabled={busy} onPress={save}><Text style={s.buttonText}>{busy ? "Saving…" : "Save draft"}</Text></Pressable>
+            {d.quoteId && d.status === "draft" && (
+              <Pressable style={[s.button, s.buttonGhost]} disabled={busy} onPress={async () => {
+                const id = await save(); if (!id) return;
+                try { await markQuoteSent(id); setD({ ...(await loadQuote(project.id)) }); setMsg({ text: "Marked sent: follow-up reminders set for day 2, 5 and 10", bad: false }); }
+                catch (e: any) { setMsg({ text: e?.message ?? String(e), bad: true }); }
+              }}><Text style={s.buttonGhostText}>Sent to client</Text></Pressable>
+            )}
             <Pressable style={[s.button, s.buttonGhost]} disabled={busy} onPress={() => setConfirmSold(true)}><Text style={s.buttonGhostText}>Signed: mark sold</Text></Pressable>
           </View>
         )

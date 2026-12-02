@@ -443,3 +443,34 @@ do $$ begin
   assert exists (select 1 from memberships where profile_id = 'aaaaaaaa-2222-2222-2222-222222222222' and role = 'salesperson'), 'new person login should link';
 end $$;
 \echo 'ADMIN CHECKS PASSED'
+
+-- 20. Leads: round robin, consultation task, quote sent -> follow-ups, sold -> won and follow-ups closed.
+do $$ declare first uuid; second uuid; begin
+  first := suggest_salesperson('11111111-0000-0000-0000-000000000001');
+  assert first is not null and first not in (select id from profiles where full_name in ('Tim Bell', 'Mark Chester')), 'round robin should skip Tim and Mark';
+  insert into leads (company_id, client_name, source, salesperson_id, consult_at, status)
+  values ('11111111-0000-0000-0000-000000000001', 'Lead One', 'Google', first, now() + interval '2 days', 'consult_booked');
+  second := suggest_salesperson('11111111-0000-0000-0000-000000000001');
+  assert second <> first, 'round robin should move to the next salesperson';
+  assert exists (select 1 from tasks where source = 'consult' and assignee_id = first and title like '%Lead One%'), 'consultation task missing';
+end $$;
+-- quote sent on the sample project -> 3 follow-ups for TJ; sold -> closed
+do $$ declare qid uuid; pid uuid; begin
+  insert into clients (id, name) values ('55555555-0000-0000-0000-000000000077', 'Follow Up Client');
+  insert into projects (company_id, client_id, name, salesperson_id, pm_id)
+  values ('11111111-0000-0000-0000-000000000001', '55555555-0000-0000-0000-000000000077', 'Backyard', '22222222-0000-0000-0000-000000000013', '22222222-0000-0000-0000-000000000006')
+  returning id into pid;
+  insert into leads (company_id, client_name, source, salesperson_id, project_id, status) values ('11111111-0000-0000-0000-000000000001', 'Follow Up Client', 'Referral', '22222222-0000-0000-0000-000000000013', pid, 'consult_booked');
+  insert into quotes (project_id) values (pid) returning id into qid;
+  insert into payment_milestones (project_id, name, amount, sort, is_deposit) values (pid, 'Deposit', 20000, 0, true), (pid, 'Completion', 180000, 1, false);
+  insert into quote_lines (quote_id, description, quantity, unit, unit_cost, unit_price, subcontractor_id)
+  values (qid, 'Sod', 1000, 'sqft', 100, 200, '33333333-0000-0000-0000-000000000001');
+  update quotes set status = 'sent' where id = qid;
+  assert (select count(*) from tasks where source = 'quote_followup' and project_id = pid and status = 'open') = 3, 'expected 3 follow-ups';
+  assert (select status from leads where project_id = pid) = 'quoted', 'lead should be quoted';
+  perform mark_quote_sold(qid);
+  assert (select count(*) from tasks where source = 'quote_followup' and project_id = pid and status = 'open') = 0, 'follow-ups should close when sold';
+  assert (select status from leads where project_id = pid) = 'won', 'lead should be won';
+  assert (select won_value from lead_source_stats where source = 'Referral' and company_id = '11111111-0000-0000-0000-000000000001') = 200000, 'source stats won value';
+end $$;
+\echo 'LEAD CHECKS PASSED'

@@ -71,6 +71,11 @@ Planning docs (source of truth for business rules):
   approve_payout / mark_payout_paid / create_clawback (admins). Unsigned sub contract blocks approval.
 - Design contract payouts (60/20, planting plan $350, additional design) are NOT automated yet (no design quotes UI).
 
+## Leads
+- suggest_salesperson(company) = round robin among active salespeople with in_round_robin (Tim & Mark off by default),
+  least recently assigned first. Booked consultation -> task. mark_quote_sent -> follow-up tasks day 2/5/10, closed on sale;
+  lead status follows (quoted / won). lead_source_stats view powers the source report. Website form intake not built yet.
+
 ## Logins
 - An admin adds a person as a profile with their email first; when they create a login with that
   email it links automatically (trigger on auth.users). Signups from unknown emails are refused.
