@@ -1,0 +1,125 @@
+# General construction and field-service platforms (Procore, Jobber, ServiceTitan) + payments/financing add-ons
+
+Method note: research done 2026-12-02 by web search only. Direct page fetches of getjobber.com and support.procore.com failed (hosts not allowed in this cloud session's network), so findings come from search-result summaries of official help/product pages, review sites and forums. Vendor and competitor pages are flagged where relevant. Claims not backed by a found source are in Gaps.
+
+## Procore: commitments, change events, invoicing, lien waivers, compliance, field tools, cost. Which matter at small scale?
+
+### Takeaway
+Procore's financial chain (change event -> commitment change order / prime contract change order; subcontracts generated from line items; sub invoices gated by lien waivers and payment requirements) is the most borrowable idea set for a subcontract-only GC. The product itself is priced and built for much larger firms. Its field tools (punch list, observations, daily logs, photos) are standard and easy to copy in simplified form.
+
+### Cited Findings
+- Change events are created for anything that may create additional cost, so the cost of a change can be prepared before it becomes an actual cost. — [Procore support: Change Events](https://support.procore.com/products/online/user-guide/project-level/change-events)
+- Change orders can run in a 1-, 2- or 3-tier setting; 1- and 2-tier are the most common among Procore users. Commitments can use the same tiering, and once created, commitment change orders (CCOs) are sent to the downstream collaborator (the sub) for approval. — [Procore support: Change Events](https://support.procore.com/products/online/user-guide/project-level/change-events); [Create a commitment change order](https://support.procore.com/products/online/user-guide/project-level/commitments/tutorials/create-a-commitment-change-order-cco)
+- A subcontract can be generated straight from change event line items (select lines -> Bulk Actions -> Create a Subcontract). The subcontract's Schedule of Values is built from those lines. New subcontracts default to "private" (visible only to Commitments admins). — [Create a subcontract from a change event](https://support.procore.com/products/online/user-guide/project-level/change-events/tutorials/create-a-subcontract-from-a-change-event)
+- Change event lines can be pulled from existing approved commitments ("Add Lines for All Commitments" or a specific PO/subcontract), so a change maps cost to the sub who will do it. — [Procore support: Change Events](https://support.procore.com/products/online/user-guide/project-level/change-events)
+- Custom approval workflows (required responders per step) are available for commitments, including subcontracts and POs. — [Procore change management tools guide](https://v2.support.procore.com/en-ca/process-guides/general-contractor-financial-management-user-guide/change-management-tools)
+- Teams can skip Change Events and use only the Change Orders tool. — [Procore support: Change Orders](https://support.procore.com/products/online/user-guide/project-level/change-orders?mt-view=f1)
+- Invoice administrators see a "Payment Requirements" tab on each subcontractor invoice showing whether it is ready to pay; holds must be released before payment. — [View payment readiness](https://support.procore.com/products/online/user-guide/project-level/invoicing/tutorials/view-payment-readiness-as-an-invoice-administrator); [View Requirements](https://v2.support.procore.com/en-gb/process-guides/invoice-administrator-guide/view-requirements)
+- Procore Pay: sub submits an unconditional lien waiver with each invoice; Procore locks the waiver signature and releases it only once payment is initiated to the sub's bank account on file. — [Procore Pay announcement](https://www.procore.com/en-ca/blog/procore-pay-introducing-a-modern-approach-to-construction-payments); [Procore Pay invoice administrator guide](https://support.procore.com/products/online/procore-pay/tutorials/get-started-with-procore-pay/payor/invoice-administrator-guide)
+- May 2026 release automates trailing unconditional waiver compliance: missing trailing waivers flag non-compliance but do not block new invoice submissions. — [Procore What's New: trailing unconditional waiver compliance](https://www.procore.com/whats-new/automate-trailing-unconditional-waiver-compliance)
+- Procore's insurance status tool tracks whether insurance certifications exist for a commitment but does not track compliance status of the certificates; third-party add-ons (Built, myCOI, Textura, Avetta) are used to flag non-compliant vendors and request updated documents. — [Procore View Requirements](https://v2.support.procore.com/es-419/process-guides/invoice-administrator-guide/view-requirements); [Built Procore integration](https://getbuilt.com/features/procore-integration/); [Houzz guide (lower authority)](https://www.houzz.co.uk/hznb/projects/tools-for-subcontractor-management-pj-vj~7830146)
+- Punch list: create/assign items in the field with responsibility and due dates, attach photos, note cost/schedule impact, templates across projects, real-time action history per item. — [Procore Punch List](https://www.procore.com/project-management/punch-list)
+- Observations is separate from Punch List and usable at any project phase; can be created standalone or from an inspection or drawing, with photos/drawings/spec links. — [Procore Observations](https://www.procore.com/quality-safety/observations)
+- Daily logs, inspections and incidents are managed in one place; mobile apps work offline. Photos tool added "Analyze Photos with Assist" (AI summaries of selected photos). — [Procore Observations / products](https://www.procore.com/products); [Procore product releases](https://support.procore.com/product-releases?mt-view=f1)
+- App Store users: punch list useful; uploading many photos on cellular is slow. — [Procore iOS app](https://apps.apple.com/us/app/procore/id374930542?l=en-aU)
+- Pricing is quote-only and estimates conflict: $4k-6k/yr for small contractors; Capterra "starting at $10K per year"; others $15k-30k/yr or $10k-80k/yr for firms under $50M revenue. Annual renewal increases of 5-14% are reported (competitor-adjacent blog). — [Capterra Procore pricing](https://www.capterra.com/p/56250/Procore/pricing/); [Projul pricing analysis (competitor)](https://projul.com/blog/procore-pricing-analysis-2026/); [OneCrew pricing (competitor)](https://www.getonecrew.com/post/procore-pricing); [Boom & Bucket](https://www.boomandbucket.com/blog/cost-of-procore-construction-software)
+- Fit: several reviewers say Procore is poor value under ~$5M revenue and best for $50M+ volume; Procore markets a small-medium contractor page. — [OfficeConsumer: Is Procore worth it](https://officeconsumer.com/is-procore-worth-it/); [Procore small business](https://www.procore.com/small-business); [Capterra reviews](https://www.capterra.com/p/56250/Procore/reviews/35299/)
+
+### Inferences
+- Relevant at FiveSTAR/Capital scale: (1) 2-tier change model: a client CO (price) and the matching sub CO (cost) created together from one "change event", with the change event able to exist before pricing is known (ROM placeholder); (2) generate a sub contract or sub CO from selected lines (the app already builds sub contracts from sold quote lines at cost, which mirrors Procore's "Create a Subcontract from line items"); (3) a "Payment readiness" checklist on each sub payout: signed contract (already DB-enforced), conditional/unconditional lien waiver received, insurance (COI) current, PM okay, Shamarie approval; (4) California-style conditional waiver on progress payment, unconditional waiver received before the next payout ("trailing waiver") flagged but not blocking, as Procore now does; (5) COI expiry tracking with auto-reminders to subs (Procore itself is weak here, so a simple expiry-date field + reminder beats it).
+- Less relevant: 3-tier change orders, RFIs/submittals, drawings management, prime contract pay apps (AIA G702/703) — homeowner clients pay by milestone, not pay app.
+- Field tools worth copying in light form: punch items with photo + assignee sub + due date; "observations" as a general issue log separate from punch; AI photo summaries for daily logs are a nice-to-have.
+
+### Gaps
+- Could not read Procore's owner/client portal capabilities or budget/forecasting (budget, forecast-to-complete) docs; no sources found in searches.
+- Procore scheduling tool details not researched.
+- Exact Procore Pay fees not found.
+
+## Jobber: client hub, quotes, automation, payments, financing, reviews, reporting, marketing, AI. What do landscapers say it lacks?
+
+### Takeaway
+Jobber's strength is the client-facing loop (online quote approval with optional line items, deposits, Client Hub payments, automated quote and invoice follow-ups, review requests, AI receptionist, Wisetack financing on quotes). Weaknesses for a design-build GC are project financials/job costing, change orders, deposits/progress invoicing flexibility, and multi-company: Jobber says to run one account per brand.
+
+### Cited Findings
+- Optional line items: a regular line item can be converted to optional instantly for upselling (rollout from Dec 2025); reviewers call optional add-ons good for upselling. — [Jobber product updates](https://www.getjobber.com/product-updates/); [Work-management.org Jobber review 2026](https://work-management.org/?p=40940)
+- Client Hub: self-serve portal where clients approve quotes, check appointments and pay invoices; 2025 update added partial payments (split across methods / pay over time); progress invoicing collectable through Client Hub; Tap to Pay added. — [Jobber product updates](https://www.getjobber.com/product-updates/); [Jobber Tap to Pay and Progress Invoicing](https://www.webull.com/news/13793458394055680); [Landscape Management](https://www.landscapemanagement.net/jobber-reveals-two-new-features-for-easier-home-service-payment-options)
+- Instant payouts: funds in seconds, including weekends/holidays, for an extra 1% fee; not on the Lite plan. — [Jobber product updates](https://www.getjobber.com/product-updates/); [Work-management.org review](https://work-management.org/?p=40940)
+- 2026 roadmap items: offline field support (expected end of Jan 2026) and a new route optimization engine. — [Jobber product updates](https://www.getjobber.com/product-updates/)
+- Consumer financing "powered by Wisetack directly on your quotes"; contractor applies for a Wisetack merchant account via Jobber App Marketplace (~5 business days, linked bank for ACH payout). Jobber Capital is separate business (not consumer) financing. — [Jobber consumer financing](https://www.getjobber.com/features/consumer-financing/); [Wisetack + Jobber](https://www.wisetack.com/getting-started/jobber); [Lawn & Landscape](https://www.lawnandlandscape.com/news/jobber-adds-consumer-financing)
+- Surcharging: a Jobber product team answer says there is no automated way to add a surcharge/convenience fee to invoices and notes debit cards cannot be surcharged anywhere in the US. Users work around it with a tax line labeled "card processing fee" or raising prices and discounting for ACH. — [Jobber community: card fee](https://community.getjobber.com/discussions/spring-feature-announcement/customer-q-for-credit-card--ach-payments-can-there-be-an-auto-option-to-add-the-/2402); [Jobber community: adding card fee to invoices](https://community.getjobber.com/discussions/invoicing-getting-paid/advice-adding-the-credit-card-service-fee-to-invoices/1228/replies/8669)
+- Jobber ran 2026 promos reimbursing ACH (and later card + ACH) processing fees up to $1,000 for invited US users — evidence Jobber is pushing clients toward ACH. A forum thread tracks members' ACH conversion rates. — [Jobber ACH on us](https://www.getjobber.com/ach-on-us/); [Jobber JPay on us](https://www.getjobber.com/jpay-on-us/); [Jobber community: ACH conversion](https://community.getjobber.com/discussions/finances-forum/what--of-your-clients-are-still-on-credit-cards-and-what%E2%80%99s-your-ach-conversion-p/8765)
+- AI Receptionist answers calls and texts 24/7, books visits, takes requests, texts back hang-ups, escalates; owner controls what it can do; "Receptionist Companion" (drafting quotes during live calls) listed as coming soon. Competitor page says Receptionist is a paid add-on (unverified). — [Jobber AI Receptionist](https://getjobber.com/features/ai-receptionist/); [Green Industry Pros](https://www.greenindustrypros.com/business-management/software/product/22951270/jobber-jobber-launches-aipowered-receptionist); [QuoteIQ (competitor)](https://myquoteiq.com/ai/)
+- Jobber Copilot / AI: sends follow-ups, drafts quotes, flags high-value jobs; Sept 2025 launch added voice control, automated campaign generation and high-value quote alerts (Connect/Grow/Plus). — [Jobber AI](https://www.getjobber.com/features/jobber-ai/); [Lawn & Landscape: AI features](https://www.lawnandlandscape.com/news/jobber-adds-new-ai-powered-features)
+- Automated quote follow-ups send email/SMS reminders to approve a quote; automated review requests trigger on invoice paid, job completed or visit completed, with client exclusions; templates for booking confirmations, invoice follow-ups. — [Jobber: simplify customer communications](https://www.getjobber.com/features/simplify-customer-communications/); [Jobber AI](https://www.getjobber.com/features/jobber-ai/)
+- Pricing context: job costing included on Grow plans ($199/mo individual, $349/mo Teams up to 10 users per Software Advice listing). — [Software Advice Jobber profile](https://www.softwareadvice.com/landscaping/jobber-profile/)
+- Gaps users report: G2 reviewers ask for better deposits, multiple/recurring invoices, change orders and customer-specific payment settings; editing invoice lines doesn't update the original job; reporting/categorization hard; Capterra rates job costing 3.9/5 vs estimating 4.8/5. — [G2 Jobber reviews](https://g2.com/products/jobber/reviews?page=1); [Capterra Jobber reviews](https://www.capterra.com/p/127994/Jobber/reviews/?page=4); [OneCrew Jobber reviews (competitor)](https://www.getonecrew.com/post/jobber-reviews)
+- Multi-company: Jobber recommends a distinct account per business with separate branding/teams/financials; "Franchising" links accounts under one login to switch (no merged data); Jobber Central is a paid add-on giving leadership one login across linked unit accounts; Jobber support says it's optimized for one company per account. — [Jobber help: Franchising](https://help.getjobber.com/hc/en-us/articles/115009616247); [Jobber Central](https://www.getjobber.com/features/jobber-central/); [Jobber community: multiple branches](https://community.getjobber.com/discussions/team-management/multiple-branches/2928); [Jobber community: two LLCs](https://community.getjobber.com/discussions/invoicing-getting-paid/invoice-and-getting-paid-for-two-entities-llcs/2182)
+
+### Inferences
+- Borrow: optional line items on client quotes (client toggles add-ons, total updates live, selected options flow into the sold quote and sub contracts); automated quote follow-up cadence (e.g., day 2/7/14 reminders until signed or lost); review request triggered on final payment or completion signatures; Client Hub-style single client page (quote approve + sign, COs, invoices, pay, photos, warranty).
+- The app's either/or company model plus one login is already ahead of Jobber's account-per-brand approach; the "switch company" pattern matches Jobber Franchising but with shared people/subs across companies.
+- Jobber's lack of native change orders, sub contracts, commissions and multi-company is exactly the FiveSTAR/Capital gap; no need to copy Jobber job costing — the app's project ledger replaces it.
+
+### Gaps
+- Jobber's current standard card/ACH rates were not confirmed from Jobber pages in this session.
+- No landscaper-specific (Reddit r/landscaping) complaints about subs/multi-company were found in the searches run.
+- Online booking and Marketing Suite (email campaigns, referrals) details not fully researched.
+
+## ServiceTitan: sales presentation, commissions/performance pay, memberships, marketing attribution, financing, multi-business-unit
+
+### Takeaway
+ServiceTitan is the reference for sales performance mechanics: per-person "Sold By" commission rates, stacking bonuses, configurable tiered pay rules, multi-option (good-better-best) proposals with financing shown at point of sale, and lead-source ROI tied to business units. Business units are its multi-brand primitive.
+
+### Cited Findings
+- Commission is calculated from each technician's "Sold By Rate" set in their profile (Payroll > Performance Pay); example: 5% on a $1,100 sale. — [ServiceTitan: Performance Pay overview](https://help.servicetitan.com/docs/performance-pay-overview); [Revenue-based pay structure](https://help.servicetitan.com/docs/revenue-based-pay-structure)
+- Item-based bonuses use a Commission Rate per pricebook item; multiple performance pay options stack. — [Performance Pay overview](https://help.servicetitan.com/docs/performance-pay-overview)
+- Configurable Payroll: pay rules per pay type (commission, bonus, spiff, etc.) using flat amounts, percentages or tiered formulas. — [ServiceTitan blog: configurable payroll](https://www.servicetitan.com/blog/configurable-payroll-performance-pay); [Configurable payroll home](https://help.servicetitan.com/commercial/docs/configurable-payroll-home)
+- Proposals: techs build multi-option estimates from the synced pricebook on mobile; office follows up on unsold estimates. — [ServiceTitan proposals](https://www.servicetitan.com/industries/hvac-software/proposals); [Build estimates & close sales](https://help.servicetitan.com/docs/build-estimates-close-sales)
+- Integrated financing: customers see partner financing options with instant approval at point of sale; ServiceTitan's self-reported data: +11% average ticket, +17% revenue, +19% more techs offering financing. — [ServiceTitan proposals](https://www.servicetitan.com/industries/hvac-software/proposals)
+- Sales Pro: AI analyzes recorded onsite sales conversations to flag mistakes; techs can review colleagues' examples of introducing financing or memberships. — [ServiceTitan Sales Pro](https://servicetitan.com/blog/transform-sales-performance-with-sales-pro); [Marketplace listing](https://marketplace.servicetitan.com/partner/servicetitan-sales-pro)
+- Memberships: sold from an invoice/estimate via a membership sale task; collect payment and card on file for recurring billing; renewal estimates generated on site. — [ServiceTitan features](https://servicetitan.com/features)
+- Marketing attribution: every campaign must link to a business unit or jobs won't appear in marketing ROI reports; unique tracking number per campaign, otherwise leads show as Unknown; dynamic web call tracking swaps numbers by ad source; dashboard toggles Expense-to-Income ratio vs ROI, cost per lead, booked jobs; CSRs can manually attach a campaign to a call; dashboard filterable by business unit. — [Use Marketing Pro Ads Analytics](https://help.servicetitan.com/docs/use-marketing-pro-ads-analytics); [Create tracking campaigns](https://help.servicetitan.com/commercial/docs/create-tracking-campaigns)
+
+### Inferences
+- The app's per-person rate settings (8% / 9% / 0, Scott's CO tiers) match ServiceTitan's per-person Sold By Rate model; adding stackable "bonus/spiff" rules (e.g., month-end 5% CO bonus already exists) generalizes cleanly as rule records rather than hard-coding.
+- Good-better-best: present 2-3 design packages per quote with financing "as low as $X/mo" per option; track which option sold for close-rate analytics.
+- Lead source ROI: tag every lead with source/campaign and company (FiveSTAR vs Capital = business unit), then report spend vs sold revenue vs margin per source; a "Unknown" bucket should be visible to push data hygiene.
+- Memberships translate to optional maintenance/warranty-extension plans after the 90-day/1-year warranty — a possible recurring-revenue add-on, though out of current scope.
+
+### Gaps
+- No documented setting found that pays differently by which tier the customer picks.
+- ServiceTitan multi-brand beyond business units, dashboards and pricing not confirmed in this session.
+
+## Consumer financing at point of sale and payment fee handling (Wisetack, GreenSky, Stripe-style processing)
+
+### Takeaway
+Wisetack is the default embedded consumer-financing partner in Jobber (contractor pays a merchant fee, commonly cited at 3.9%, unconfirmed). GreenSky is a dealer-fee program with a wide, unverified 2-18.5% range and weak consumer reviews. Card surcharging is capped by networks and not allowed on debit, and Jobber itself has no automated surcharge; vendors push ACH instead.
+
+### Cited Findings
+- Wisetack merchant fee commonly cited at 3.9% per financed job, paid by the contractor and deducted from payout; funding 1-3 business days after client confirms completion. ServiceMag says Wisetack does not publish its fee structure, and fee figures come mostly from competitor/affiliate sites. — [ContractorToolStack: Wisetack](https://contractortoolstack.com/software/wisetack/); [Jobber community: financing options](https://community.getjobber.com/discussions/finances-forum/what-are-the-best-customer-financing-options/11446/replies/11573); [ServiceMag: Wisetack](https://servicemag.org/software/wisetack); [Hearth vs Wisetack (competitor)](https://gethearth.com/compare-hearth-vs-wisetack/)
+- GreenSky: loans only via enrolled merchants; dealer fee ranges cited as 3-10% (Hearth), 7-15% (ContractorToolStack), 2-18.5% by plan (Hearth learning page); GreenSky's own FAQ only says a fee per transaction. Loans up to $100k, terms up to 10 years via partners. Consumer complaints about undisclosed fees and autopay problems. Landscaping eligibility not confirmed. — [GreenSky merchant FAQ](https://www.greensky.com/dealer-faq); [Hearth: GreenSky vs Hearth (competitor)](https://gethearth.com/greensky-vs-hearth-comparison/); [ContractorToolStack: GreenSky](https://contractortoolstack.com/software/greensky/); [Credible: GreenSky](https://www.credible.com/lenders/greensky); [NerdWallet: GreenSky](https://nerdwallet.com/personal-loans/reviews/greensky-credit-home-improvement-funding)
+- Card surcharge caps: Visa 3%, Mastercard 4%; no surcharges on debit; state rules vary. Example rates: ACH 1% capped at $15 vs card 3.49% + $0.49 (Joist); ACH 1.00% + $0.30 vs card 2.90% + $0.30 (PaySimple, June 2026). — [Joist](https://www.joist.com/?p=27255); [PaySimple pricing](https://paysimple.com/?p=27764)
+
+### Inferences
+- For $20k-$100k+ landscape jobs, ACH capped fees are dramatically cheaper than cards; default the client pay page to ACH (Stripe ACH / Financial Connections style) with card as an option plus a disclosed, compliant surcharge for credit only, or price-in and offer an ACH discount.
+- Financing: Wisetack-style "as low as $X/mo" on each quote option; record financing fees as a project cost so margin and commission math (cost > 60% docks) reflect it — decide whether merchant fees count toward job cost.
+
+### Gaps
+- Stripe's own surcharging/ACH specifics were not researched in this session (no Stripe source fetched).
+- No verified 2026 Wisetack or GreenSky fee schedule.
+
+## Multi-company / multi-brand patterns and standout UX
+
+### Takeaway
+Jobber = separate account per brand, linked by Franchising/Jobber Central login switching; ServiceTitan = business units inside one tenant, with marketing/ROI reporting filterable by BU. The FiveSTAR/Capital app's single tenant with company-scoped records and an either/or switcher is closest to ServiceTitan's BU model.
+
+### Cited Findings
+- Jobber: one account per brand; Franchising links accounts for switching, no data merge; Jobber Central paid add-on for central leadership login. — [Jobber help: Franchising](https://help.getjobber.com/hc/en-us/articles/115009616247); [Jobber Central](https://www.getjobber.com/features/jobber-central/)
+- ServiceTitan: campaigns, jobs and marketing dashboards are scoped and filtered by business unit. — [Use Marketing Pro Ads Analytics](https://help.servicetitan.com/docs/use-marketing-pro-ads-analytics)
+- UX patterns seen: Jobber Client Hub self-serve approve/pay; Jobber offline field mode; Procore offline mobile and AI photo summaries; ServiceTitan mobile multi-option proposals built on site. — [Jobber product updates](https://www.getjobber.com/product-updates/); [Procore products](https://www.procore.com/products); [ServiceTitan proposals](https://www.servicetitan.com/industries/hvac-software/proposals)
+
+### Inferences
+- Keep shared entities (people, subs, price book possibly) across both companies while scoping projects/money/branding per company; give admins a combined reporting view even though the app shell stays either/or.
+
+### Gaps
+- No UX teardown sources (screenshots/reviews of dashboards) gathered; yum.design not used for this task.
