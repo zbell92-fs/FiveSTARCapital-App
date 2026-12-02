@@ -494,3 +494,36 @@ do $$ declare dc uuid; pid uuid; begin
   assert (select count(*) from payouts where source_key = format('plant:%s', pid) and amount = 35000) = 1, 'planting plan $350 once';
 end $$;
 \echo 'DESIGN CHECKS PASSED'
+
+-- 22. View as: an admin sees exactly what the target sees; non-admins can't; stop restores admin access.
+do $$ begin
+  assert not exists (select 1 from pg_policies where schemaname = 'public' and (coalesce(qual,'') || coalesce(with_check,'')) like '%auth.uid()%'),
+    'every policy should use public.uid()';
+end $$;
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000004'; -- Bailey (not admin) can't
+do $$ begin
+  begin perform start_view_as('22222222-0000-0000-0000-000000000003'); raise exception 'non-admin viewed as';
+  exception when raise_exception then if sqlerrm not like 'Only admins%' then raise; end if; end;
+end $$;
+set request.jwt.claim.sub = 'aaaaaaaa-1111-1111-1111-111111111111'; -- Tim's login (linked earlier)
+create temp table t_counts (who text, projects int, tasks int, payouts int);
+grant all on t_counts to authenticated;
+insert into t_counts select 'tim', (select count(*) from projects), (select count(*) from tasks), (select count(*) from payouts);
+select start_view_as('22222222-0000-0000-0000-000000000010');  -- Paul, a designer on no jobs
+insert into t_counts select 'as_paul', (select count(*) from projects), (select count(*) from tasks), (select count(*) from payouts);
+do $$ begin
+  assert effective_uid() = '22222222-0000-0000-0000-000000000010', 'effective user should be Paul';
+  assert not is_admin(), 'viewing as Paul should drop admin rights';
+  begin perform approve_payout((select id from payouts limit 1)); raise exception 'approved while viewing as a designer';
+  exception when raise_exception then if sqlerrm not like 'Only the office%' then raise; end if; end;
+end $$;
+select stop_view_as();
+insert into t_counts select 'back', (select count(*) from projects), (select count(*) from tasks), (select count(*) from payouts);
+do $$ declare a t_counts; b t_counts; c t_counts; begin
+  select * into a from t_counts where who = 'tim'; select * into b from t_counts where who = 'as_paul'; select * into c from t_counts where who = 'back';
+  assert b.projects = 0 and b.payouts < a.payouts, format('as Paul should see no projects and fewer payouts (%s/%s)', b.projects, b.payouts);
+  assert c.projects = a.projects and c.payouts = a.payouts, 'stop should restore Tim''s view';
+end $$;
+reset role;
+\echo 'VIEW AS CHECKS PASSED'

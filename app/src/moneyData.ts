@@ -1,5 +1,5 @@
 // Money: client milestones & payments for a project, and payouts (sub payments + commissions).
-import { supabase } from "./supabase";
+import { effectiveUid, supabase } from "./supabase";
 
 type Row = Record<string, any>;
 const must = <T,>(r: { data: T; error: any }): T => { if (r.error) throw new Error(r.error.message); return r.data; };
@@ -73,8 +73,7 @@ export async function loadDesign(projectId: string): Promise<DesignContract | nu
   return { id: r.id, designerId: r.designer_id ?? undefined, price: Number(r.price), status: r.status, paid };
 }
 export async function createDesign(projectId: string, designerId: string, price: number) {
-  const { data } = await supabase.auth.getUser();
-  must(await supabase.from("design_contracts").insert({ project_id: projectId, designer_id: designerId, price, created_by: data.user?.id }));
+  must(await supabase.from("design_contracts").insert({ project_id: projectId, designer_id: designerId, price, created_by: await effectiveUid() }));
 }
 export async function recordDesignPayment(projectId: string, designId: string, stage: "deposit" | "concept" | "final" | "additional", amount: number, method: string) {
   must(await supabase.from("client_payments").insert({ project_id: projectId, design_contract_id: designId, design_stage: stage, amount, method }));

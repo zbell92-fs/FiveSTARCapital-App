@@ -13,3 +13,10 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     detectSessionInUrl: Platform.OS === "web",
   },
 });
+
+/** The person the app is acting as: yourself, or whoever an admin is viewing as. */
+export async function effectiveUid(): Promise<string> {
+  const { data, error } = await supabase.rpc("effective_uid");
+  if (error || !data) throw new Error(error?.message ?? "Not signed in");
+  return data as string;
+}

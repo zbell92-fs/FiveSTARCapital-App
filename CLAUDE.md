@@ -77,6 +77,11 @@ Planning docs (source of truth for business rules):
   least recently assigned first. Booked consultation -> task. mark_quote_sent -> follow-up tasks day 2/5/10, closed on sale;
   lead status follows (quoted / won). lead_source_stats view powers the source report. Website form intake not built yet.
 
+## View as (admins)
+- start_view_as(profile) / stop_view_as(); sessions expire after 8h, logged in view_as_log.
+- ALL access rules and functions use public.uid() (the effective user), never auth.uid(). New migrations must use
+  public.uid() too. The app gets "me" from effectiveUid() / rpc effective_uid, never auth.getUser().id.
+
 ## Logins
 - An admin adds a person as a profile with their email first; when they create a login with that
   email it links automatically (trigger on auth.users). Signups from unknown emails are refused.

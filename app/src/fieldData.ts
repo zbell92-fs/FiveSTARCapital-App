@@ -1,5 +1,5 @@
 // Scheduling and field data for one project (loaded when its field tabs are opened).
-import { supabase } from "./supabase";
+import { effectiveUid, supabase } from "./supabase";
 
 type Row = Record<string, any>;
 const must = <T,>(r: { data: T; error: any }): T => { if (r.error) throw new Error(r.error.message); return r.data; };
@@ -48,7 +48,7 @@ export async function loadField(projectId: string): Promise<FieldData> {
   };
 }
 
-const me = async () => { const { data } = await supabase.auth.getUser(); if (!data.user) throw new Error("Not signed in"); return data.user.id; };
+const me = effectiveUid;
 
 export async function setProjectDates(projectId: string, d: { jobWalkAt?: string | null; startDate?: string | null; completed?: boolean }) {
   const patch: Row = {};

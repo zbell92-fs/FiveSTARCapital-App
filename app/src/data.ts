@@ -1,6 +1,6 @@
 // View models the screens use, loaded either from the live database or from sample data.
 import { buildSubContracts, lineCost, linePrice, sum, totals, type CommissionTier, type PricedLine } from "@fsc/core";
-import { supabase } from "./supabase";
+import { effectiveUid, supabase } from "./supabase";
 import { COMPANIES, PRICE_BOOK, PROJECTS, SUBS, type CompanySlug, type PriceBookItem } from "./sampleData";
 
 export interface SubView {
@@ -56,6 +56,7 @@ export interface ProjectView {
 
 export interface Me {
   id: string;
+  viewingAs?: boolean; // an admin is viewing the app as this person
   name: string;
   roles: string[];
   companies: CompanySlug[]; // companies this person works in
@@ -105,13 +106,15 @@ const toLine = (l: Row): PricedLine => ({
 export async function loadMe(): Promise<Me | null> {
   const { data: auth } = await supabase.auth.getUser();
   if (!auth.user) return null;
-  const { data: profile } = await supabase.from("profiles").select("full_name").eq("id", auth.user.id).maybeSingle();
-  const { data: rows } = await supabase.from("memberships").select("role, company:companies(slug)").eq("profile_id", auth.user.id);
+  const uid = await effectiveUid();
+  const { data: profile } = await supabase.from("profiles").select("full_name").eq("id", uid).maybeSingle();
+  const { data: rows } = await supabase.from("memberships").select("role, company:companies(slug)").eq("profile_id", uid);
   const list = (rows ?? []) as Row[];
   const companies = [...new Set(list.map((r) => r.company?.slug as CompanySlug).filter(Boolean))];
-  const { data: settings } = await supabase.from("commission_settings").select("co_tiers").eq("profile_id", auth.user.id).maybeSingle();
+  const { data: settings } = await supabase.from("commission_settings").select("co_tiers").eq("profile_id", uid).maybeSingle();
   return {
-    id: auth.user.id,
+    id: uid,
+    viewingAs: uid !== auth.user.id,
     coTiers: (settings?.co_tiers as CommissionTier[] | undefined) ?? undefined,
     name: profile?.full_name ?? auth.user.email ?? "",
     roles: [...new Set(list.map((r) => r.role as string))],
@@ -210,8 +213,7 @@ export interface NewChangeOrder {
 
 /** Saves a change order (and its lines) under the project. PMs approve their own change orders. */
 export async function saveChangeOrder(co: NewChangeOrder): Promise<number> {
-  const { data: auth } = await supabase.auth.getUser();
-  if (!auth.user) throw new Error("Not signed in");
+  const uid = await effectiveUid();
   const { data: last, error: e1 } = await supabase.from("change_orders").select("number")
     .eq("project_id", co.projectId).order("number", { ascending: false }).limit(1);
   if (e1) throw new Error(e1.message);
@@ -220,7 +222,7 @@ export async function saveChangeOrder(co: NewChangeOrder): Promise<number> {
   const { data: inserted, error: e2 } = await supabase.from("change_orders").insert({
     project_id: co.projectId, number, title: co.title.trim(), reason: co.reason.trim() || null,
     type: co.type, origin: co.origin, status: co.approve ? "approved" : "draft",
-    sold_by: auth.user.id, approved_by: co.approve ? auth.user.id : null, approved_at: co.approve ? now : null,
+    sold_by: uid, approved_by: co.approve ? uid : null, approved_at: co.approve ? now : null,
     owner_flagged: co.ownerFlagged,
   }).select("id").single();
   if (e2) throw new Error(e2.message);
@@ -272,10 +274,9 @@ export async function loadPeople(): Promise<Person[]> {
 }
 
 export async function addTask(t: { title: string; assigneeId: string; dueDate?: string; projectId?: string; companyId?: string }) {
-  const { data: auth } = await supabase.auth.getUser();
-  if (!auth.user) throw new Error("Not signed in");
+  const uid = await effectiveUid();
   const { error } = await supabase.from("tasks").insert({
-    title: t.title.trim(), assignee_id: t.assigneeId, created_by: auth.user.id,
+    title: t.title.trim(), assignee_id: t.assigneeId, created_by: uid,
     due_date: t.dueDate || null, project_id: t.projectId ?? null,
   });
   if (error) throw new Error(error.message);
@@ -449,6 +450,15 @@ export async function getSignRequest(token: string): Promise<Row> {
 
 export async function signDocument(token: string, name: string, agree: boolean, userAgent?: string) {
   const { error } = await supabase.rpc("sign_document", { p_token: token, p_name: name, p_agree: agree, p_user_agent: userAgent ?? null });
+  if (error) throw new Error(error.message);
+}
+
+export async function startViewAs(profileId: string) {
+  const { error } = await supabase.rpc("start_view_as", { p_target: profileId });
+  if (error) throw new Error(error.message);
+}
+export async function stopViewAs() {
+  const { error } = await supabase.rpc("stop_view_as");
   if (error) throw new Error(error.message);
 }
 

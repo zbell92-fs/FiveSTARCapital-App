@@ -14,7 +14,7 @@ import {
   type PricedLine,
 } from "@fsc/core";
 import { COMPANIES, type CompanySlug, type PriceBookItem } from "./src/sampleData";
-import { addTask, CO_STATUS_LABEL, createSignLink, loadMe, loadPeople, loadPriceBook, loadProjects, loadSubcontractors, loadTasks, markChangeOrderReviewed,
+import { addTask, CO_STATUS_LABEL, createSignLink, startViewAs, stopViewAs, loadMe, loadPeople, loadPriceBook, loadProjects, loadSubcontractors, loadTasks, markChangeOrderReviewed,
   samplePriceBook, sampleProjects, saveChangeOrder, setTaskDone, type Me, type Person, type ProjectView, type SubOption, type TaskView } from "./src/data";
 import { Home } from "./src/Home";
 import { NewProject } from "./src/NewProject";
@@ -24,6 +24,7 @@ import { ProjectField, type FieldTab } from "./src/ProjectField";
 import { DesignTab, PayoutsPage, ProjectMoneyTab } from "./src/Money";
 import { PriceBookPage, SubsPage, TeamPage } from "./src/Admin";
 import { LeadsPage } from "./src/Leads";
+import { ViewAsBanner, ViewAsPicker } from "./src/ViewAs";
 import { Platform } from "react-native";
 import { supabase } from "./src/supabase";
 import { SignIn } from "./src/SignIn";
@@ -61,6 +62,7 @@ function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [tasks, setTasks] = useState<TaskView[]>([]);
   const [people, setPeople] = useState<Person[]>([]);
+  const [picking, setPicking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [company, setCompany] = useState<CompanySlug>("fivestar");
   const [dark, setDark] = useState(false);
@@ -132,11 +134,25 @@ function App() {
   const isActive = (label: string) => (label === "Projects" ? !topLevel.includes(screen.name)
     : label === "More" ? ["more", "subs", "priceBook", "team", "leads"].includes(screen.name) : screen.name === NAV[label]);
   const isAdminUser = mode === "live" && !!me?.roles.includes("admin");
+  const canViewAs = mode === "live" && (!!me?.viewingAs || isAdminUser);
+  const viewAs = async (pid: string, name: string) => {
+    setPicking(false);
+    try { await startViewAs(pid); await loadLive(); setScreen({ name: "home" }); setToast(`Now viewing as ${name}`); } catch (e: any) { setError(e?.message ?? String(e)); }
+  };
+  const stopViewing = async () => {
+    try { await stopViewAs(); await loadLive(); setScreen({ name: "home" }); setToast("Back to your own view"); } catch (e: any) { setError(e?.message ?? String(e)); }
+  };
+  const viewAsUi = (
+    <>
+      {me?.viewingAs && <ViewAsBanner s={s} name={me.name} onStop={stopViewing} />}
+    </>
+  );
   const newProject = () => (mode === "live" ? setScreen({ name: "newProject" }) : setToast("Sign in to create projects. The sample preview doesn't save."));
   const signOut = () => (mode === "sample" ? setMode("signedOut") : supabase.auth.signOut());
   const content = (
     <>
       {error && <Text style={[s.badge, s.warn]}>Couldn't load data: {error}</Text>}
+      {picking && <ViewAsPicker s={s} people={people} onClose={() => setPicking(false)} onPick={(p) => viewAs(p.id, p.name)} />}
       {toast && <Pressable onPress={() => setToast(null)}><Text style={[s.badge, s.good, { marginBottom: 12 }]}>✓ {toast}</Text></Pressable>}
       {screen.name === "home" && (
         <Home s={s} wide={wide} me={me} projects={projects.filter((p) => p.company === company)} tasks={tasks} people={people}
@@ -156,6 +172,11 @@ function App() {
           {["Leads", "Subcontractors", "Price book", ...(isAdminUser ? ["Team"] : [])].map((l) => (
             <Pressable key={l} onPress={() => go(l)} style={[s.card, s.titleRow]}><Text style={s.cardTitle}>{l}</Text><Text style={s.muted}>›</Text></Pressable>
           ))}
+          {canViewAs && (
+            <Pressable onPress={() => (me?.viewingAs ? stopViewing() : setPicking(true))} style={[s.card, s.titleRow]}>
+              <Text style={s.cardTitle}>{me?.viewingAs ? "Stop viewing as" : "View as…"}</Text><Text style={s.muted}>◎</Text>
+            </Pressable>
+          )}
           <Pressable onPress={() => setDark(!dark)} style={[s.card, s.titleRow]}><Text style={s.cardTitle}>{dark ? "Light mode" : "Dark mode"}</Text><Text style={s.muted}>{dark ? "☀" : "☾"}</Text></Pressable>
         </View>
       )}
@@ -223,6 +244,11 @@ function App() {
               </Pressable>
             ))}
             <View style={{ flex: 1 }} />
+            {canViewAs && (
+              <Pressable onPress={() => (me?.viewingAs ? stopViewing() : setPicking(true))} style={s.navRow}>
+                <Text style={s.navText}>{me?.viewingAs ? "◉  Stop viewing as" : "◎  View as…"}</Text>
+              </Pressable>
+            )}
             <Pressable onPress={() => setDark(!dark)} style={s.navRow} accessibilityLabel="Toggle dark mode">
               <Text style={s.navText}>{dark ? "☀  Light mode" : "☾  Dark mode"}</Text>
             </Pressable>
@@ -236,6 +262,7 @@ function App() {
           </View>
           <View style={s.deskMain}>
             <View style={s.deskPanel}>
+              {viewAsUi}
               {sampleBanner}
               <ScrollView contentContainerStyle={s.deskBody}>{content}</ScrollView>
             </View>
@@ -275,6 +302,7 @@ function App() {
           )}
         </View>
         <View style={s.page}>
+          {viewAsUi}
           {sampleBanner}
           <ScrollView contentContainerStyle={s.body}>{content}</ScrollView>
           <View style={s.bottomNav}>
