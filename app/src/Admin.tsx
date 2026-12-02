@@ -225,7 +225,7 @@ export function TeamPage({ s, canEdit, isAdmin, selfId }: { s: S; canEdit: boole
     <View style={{ maxWidth: 1100 }}>
       <View style={s.titleRow}>
         <Text style={s.title}>Team</Text>
-        <Pressable style={[s.button, { marginTop: 0 }]} onPress={() => setEdit({ name: "", roles: [], active: true, contractor: true, salesRate: 0.08, dockPct: 0, coTiers: DEFAULT_TIERS })}>
+        <Pressable style={[s.button, { marginTop: 0 }]} onPress={() => setEdit({ name: "", roles: [], companyEmails: {}, active: true, contractor: true, salesRate: 0.08, dockPct: 0, coTiers: DEFAULT_TIERS })}>
           <Text style={s.buttonText}>+ Add person</Text>
         </Pressable>
       </View>
@@ -238,6 +238,10 @@ export function TeamPage({ s, canEdit, isAdmin, selfId }: { s: S; canEdit: boole
             <Field s={s} label="Full name" value={edit.name} onChange={(v) => setEdit({ ...edit, name: v })} />
             <Field s={s} label="Email (for their login)" value={edit.email ?? ""} onChange={(v) => setEdit({ ...edit, email: v })} flex={1.5} />
             <Field s={s} label="Phone" value={edit.phone ?? ""} onChange={(v) => setEdit({ ...edit, phone: v })} />
+          </View>
+          <View style={[s.row, { flexWrap: "wrap" }]}>
+            <Field s={s} label="FiveSTAR email (replies on FiveSTAR jobs)" value={edit.companyEmails.fivestar ?? ""} onChange={(v) => setEdit({ ...edit, companyEmails: { ...edit.companyEmails, fivestar: v } })} />
+            <Field s={s} label="Capital email (replies on Capital jobs)" value={edit.companyEmails.capital ?? ""} onChange={(v) => setEdit({ ...edit, companyEmails: { ...edit.companyEmails, capital: v } })} />
           </View>
           {edit.id === selfId ? (
             <Text style={[s.badge, s.notice]}>You can't change your own roles here (so you can't lock yourself out).</Text>

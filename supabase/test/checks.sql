@@ -527,3 +527,13 @@ do $$ declare a t_counts; b t_counts; c t_counts; begin
 end $$;
 reset role;
 \echo 'VIEW AS CHECKS PASSED'
+
+-- 23. Company emails: replies route to the person's address at the job's company.
+insert into company_emails values
+  ('22222222-0000-0000-0000-000000000006', '11111111-0000-0000-0000-000000000001', 'zach@fivestarlandscape.com'),
+  ('22222222-0000-0000-0000-000000000006', '11111111-0000-0000-0000-000000000002', 'zach@capitallandscape.com');
+do $$ begin
+  assert reply_to_for('22222222-0000-0000-0000-000000000006', '77777777-0000-0000-0000-000000000001') = 'zach@fivestarlandscape.com', 'FiveSTAR job should reply to FiveSTAR email';
+  assert reply_to_for('22222222-0000-0000-0000-000000000006', (select id from projects where client_id = '55555555-0000-0000-0000-000000000099')) = 'zach@capitallandscape.com', 'Capital job should reply to Capital email';
+end $$;
+\echo 'COMPANY EMAIL CHECKS PASSED'

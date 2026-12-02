@@ -82,6 +82,12 @@ Planning docs (source of truth for business rules):
 - ALL access rules and functions use public.uid() (the effective user), never auth.uid(). New migrations must use
   public.uid() too. The app gets "me" from effectiveUid() / rpc effective_uid, never auth.getUser().id.
 
+## Outgoing email & texts (when Resend/Twilio are connected)
+- Emails about a project use the project's company: From = companies.send_from_email (company branding),
+  Reply-To = reply_to_for(sender, project) = the sender's company_emails address for that company.
+  One login per person; company_emails stores their FiveSTAR and Capital addresses. Texts: companies.sms_number.
+  Both domains need Resend DNS (SPF/DKIM) records; Zoho mailboxes are unaffected.
+
 ## Logins
 - An admin adds a person as a profile with their email first; when they create a login with that
   email it links automatically (trigger on auth.users). Signups from unknown emails are refused.

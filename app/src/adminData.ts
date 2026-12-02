@@ -39,6 +39,7 @@ export interface Tier { maxCostPct: number; inclusive: boolean; rate: number; bo
 export interface TeamMember {
   id: string; name: string; email?: string; phone?: string; active: boolean; contractor: boolean; hasLogin?: boolean;
   roles: { company: CompanySlug; role: Role }[];
+  companyEmails: Partial<Record<CompanySlug, string>>; // their email at each company (Reply-To on that company's emails)
   salesRate: number; dockPct: number; coTiers: Tier[];
 }
 export const DEFAULT_TIERS: Tier[] = [
@@ -46,17 +47,20 @@ export const DEFAULT_TIERS: Tier[] = [
 ];
 
 export async function loadTeam(): Promise<TeamMember[]> {
-  const [people, roles, settings] = await Promise.all([
+  const [people, roles, settings, emails] = await Promise.all([
     supabase.from("profiles").select("id, full_name, email, phone, active, is_contractor").order("full_name"),
     supabase.from("memberships").select("profile_id, role, company:companies(slug)"),
     supabase.from("commission_settings").select("*"),
+    supabase.from("company_emails").select("profile_id, email, company:companies(slug)"),
   ]);
+  const es = must(emails) as Row[];
   const rs = must(roles) as Row[];
   const cs = must(settings) as Row[];
   return (must(people) as Row[]).filter((p) => !(rs.some((r) => r.profile_id === p.id && r.role === "subcontractor"))).map((p) => {
     const c = cs.find((x) => x.profile_id === p.id);
     return { id: p.id, name: p.full_name, email: p.email ?? undefined, phone: p.phone ?? undefined, active: p.active, contractor: p.is_contractor,
       roles: rs.filter((r) => r.profile_id === p.id).map((r) => ({ company: r.company?.slug, role: r.role })),
+      companyEmails: Object.fromEntries(es.filter((e) => e.profile_id === p.id).map((e) => [e.company?.slug, e.email])),
       salesRate: c ? Number(c.sales_rate) : 0.08, dockPct: c ? Number(c.sales_dock_pct) : 0, coTiers: (c?.co_tiers as Tier[]) ?? DEFAULT_TIERS };
   });
 }
@@ -79,6 +83,12 @@ export async function saveMember(m: TeamMember | (Omit<TeamMember, "id"> & { id?
   if (id !== selfId && m.roles.length) {
     const rows = await Promise.all(m.roles.map(async (r) => ({ profile_id: id, company_id: await companyId(r.company), role: r.role })));
     must(await supabase.from("memberships").insert(rows));
+  }
+  for (const slug of ["fivestar", "capital"] as CompanySlug[]) {
+    const email = m.companyEmails[slug]?.trim().toLowerCase();
+    const cid = await companyId(slug);
+    if (email) must(await supabase.from("company_emails").upsert({ profile_id: id, company_id: cid, email }));
+    else must(await supabase.from("company_emails").delete().eq("profile_id", id).eq("company_id", cid));
   }
   must(await supabase.from("commission_settings").upsert({ profile_id: id, sales_rate: m.salesRate, sales_dock_pct: m.dockPct, co_tiers: m.coTiers, updated_at: new Date().toISOString() }));
 }
