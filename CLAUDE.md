@@ -52,8 +52,12 @@ Planning docs (source of truth for business rules):
 - Apply SQL with `python3 scripts/supabase-sql.py vthbsuwaeapizefqipjp <files...>` (Management API;
   the access token is injected by the cloud environment's network proxy, never stored in the repo).
 - Always run `scripts/test-db.sh` before applying a migration live.
-- Every table has row-level security; anon has no grants. Cost/price line detail is staff-only;
+- Every table has row-level security; anon has no table grants. Cost/price line detail is staff-only;
   client and sub portals must read trimmed data through server functions.
+- Signing: staff call create_sign_request(type, id) -> token; public page /sign/<token> (no login) uses the only two
+  anon-callable functions, get_sign_request (subs see COST only, clients see PRICE only) and sign_document
+  (typed name + agree, records signatures row with IP/user agent, updates sub_contracts / change_orders).
+  Links expire after 30 days. Quotes are sold via mark_quote_sold (one transaction; builds sub contracts).
 - Remaining advisor warning (accepted): authenticated users can execute the security-definer helper
   functions (has_role, can_see_project, ...) that RLS policies rely on; they only answer about the caller.
 
@@ -81,6 +85,7 @@ Planning docs (source of truth for business rules):
   hairline borders, one solid brand-colored hero tile for the key number, large label-over-number stat tiles.
 
 ## Next up
-- Phase 1 continued: client signature on change orders, create projects, sub contracts + sub portal signing.
-- Home dashboard for every signed-in person (Tim asked Dec 2): overview of their own work, tasks assigned
-  to them, approvals waiting, money owed to them, by role. Needs a tasks table.
+- Done in Phase 1: projects, quote builder + mark sold, change orders, sub contracts, signing links, tasks, home.
+- Next: Phase 3 scheduling & field (timeline, photos, daily logs, punch lists, permits/inspections, warranty),
+  Phase 4 money (milestone invoicing, payments, payouts approval flow, commissions engine, QuickBooks),
+  Phase 5 leads + app store. Sending links by text/email needs Twilio/Resend accounts.

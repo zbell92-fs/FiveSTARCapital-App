@@ -243,3 +243,61 @@ do $$ begin
           where p.client_id = '55555555-0000-0000-0000-000000000099') = 925000, 'ledger should show $9,250 contract';
 end $$;
 \echo 'QUOTE SOLD CHECKS PASSED'
+
+-- 16. Signing links: subs see cost only, clients see price only; signing updates the document.
+grant execute on function get_sign_request(uuid), sign_document(uuid, text, boolean, text) to anon;
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000009'; -- Erik creates a link for the Goldstar sub contract
+create temp table t_tok (kind text, token uuid);
+grant all on t_tok to anon, authenticated;
+insert into t_tok select 'sub', create_sign_request('sub_contract', sc.id)
+  from sub_contracts sc join projects p on p.id = sc.project_id
+ where p.client_id = '55555555-0000-0000-0000-000000000099' and sc.subcontractor_id = '33333333-0000-0000-0000-000000000002';
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000006'; -- Zachary: a client-billed CO on the sample job
+insert into change_orders (id, project_id, number, title, origin, status, sold_by, approved_by, approved_at)
+values ('eeeeeeee-0000-0000-0000-000000000003', '77777777-0000-0000-0000-000000000001', 3, 'Wall cap', 'pm', 'approved',
+        '22222222-0000-0000-0000-000000000006', '22222222-0000-0000-0000-000000000006', now());
+insert into change_order_lines (change_order_id, description, quantity, unit, unit_cost, unit_price, subcontractor_id)
+values ('eeeeeeee-0000-0000-0000-000000000003', 'Wall cap', 40, 'lnft', 1500, 3500, '33333333-0000-0000-0000-000000000005');
+insert into t_tok values ('co', create_sign_request('change_order', 'eeeeeeee-0000-0000-0000-000000000003'));
+reset role;
+set role anon;
+do $$ declare v jsonb; tok uuid; begin
+  -- anonymous visitors can't read the table directly
+  begin perform count(*) from sign_requests; raise exception 'anon read sign_requests';
+  exception when insufficient_privilege then null; end;
+
+  select token into tok from t_tok where kind = 'sub';
+  v := get_sign_request(tok);
+  assert v->>'subcontractor' = 'Goldstar Landscape', 'sub name missing';
+  assert (v->>'total')::bigint = 150000, format('sub total should be cost $1,500, got %s', v->>'total');
+  assert v::text not like '%unit_price%', 'sub must never see client prices';
+  perform sign_document(tok, 'Gary Goldstar', true, 'test-agent');
+  begin perform sign_document(tok, 'Gary Goldstar', true); raise exception 'signed twice';
+  exception when raise_exception then if sqlerrm not like 'This was already signed%' then raise; end if; end;
+
+  select token into tok from t_tok where kind = 'co';
+  v := get_sign_request(tok);
+  assert (v->>'total')::bigint = 140000, 'client CO total should be price $1,400';
+  assert v::text not like '%unit_cost%', 'client must never see costs';
+  begin perform sign_document(tok, 'Jane', false); raise exception 'signed without agreeing';
+  exception when raise_exception then if sqlerrm not like 'Please tick%' then raise; end if; end;
+  perform sign_document(tok, 'Jane Homeowner', true);
+
+  assert (get_sign_request('00000000-0000-0000-0000-000000000000')->>'error') is not null, 'bad token should error';
+end $$;
+reset role;
+do $$ begin
+  assert (select status from sub_contracts sc where sc.subcontractor_id = '33333333-0000-0000-0000-000000000002'
+          and sc.project_id = (select id from projects where client_id = '55555555-0000-0000-0000-000000000099')) = 'signed', 'sub contract not signed';
+  assert (select status from change_orders where id = 'eeeeeeee-0000-0000-0000-000000000003') = 'client_signed', 'CO not client signed';
+  assert (select count(*) from signatures where signer_name in ('Gary Goldstar', 'Jane Homeowner')) = 2, 'audit rows missing';
+end $$;
+-- expired links are refused
+update sign_requests set expires_at = now() - interval '1 day', signed_at = null where signer_name = 'Gary Goldstar';
+set role anon;
+do $$ begin
+  assert (get_sign_request((select token from t_tok where kind = 'sub'))->>'error') like '%expired%', 'expired link should be refused';
+end $$;
+reset role;
+\echo 'SIGNING CHECKS PASSED'

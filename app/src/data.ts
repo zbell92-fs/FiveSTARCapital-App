@@ -5,6 +5,7 @@ import { COMPANIES, PRICE_BOOK, PROJECTS, SUBS, type CompanySlug, type PriceBook
 
 export interface SubView {
   id: string;
+  contractId?: string;
   name: string;
   signed: boolean;
   lines: PricedLine[]; // at cost (unitPrice 0)
@@ -130,7 +131,7 @@ export async function loadProjects(): Promise<ProjectView[]> {
       quotes(kind, status, quote_lines(*)),
       client_payments(amount),
       change_orders(id, title, number, type, status, owner_flagged, owner_reviewed_at, change_order_lines(quantity, unit_cost, unit_price, subcontractor_id)),
-      sub_contracts(status, subcontractor:subcontractors(id, company_name),
+      sub_contracts(id, status, subcontractor:subcontractors(id, company_name),
         sub_contract_lines(id, description, quantity, unit, unit_cost),
         sub_milestones(name, amount))`)
     .order("created_at", { ascending: false });
@@ -162,7 +163,7 @@ export async function loadProjects(): Promise<ProjectView[]> {
           .flatMap((co) => (co.change_order_lines ?? []).filter((l: Row) => l.subcontractor_id === subId))
           .map((l: Row) => Math.round(Number(l.quantity) * Number(l.unit_cost))));
         return {
-          id: subId, name: sc.subcontractor?.company_name ?? "", signed: sc.status === "signed",
+          id: subId, contractId: sc.id, name: sc.subcontractor?.company_name ?? "", signed: sc.status === "signed",
           lines: scLines, total: sum(scLines.map(lineCost)),
           milestones: (sc.sub_milestones ?? []).map((m: Row) => ({ name: m.name, amount: Number(m.amount) })),
           changeOrderCost: coCost, paid: 0,
@@ -427,6 +428,27 @@ export async function saveQuote(projectId: string, d: QuoteDraft): Promise<strin
 
 export async function markQuoteSold(quoteId: string) {
   const { error } = await supabase.rpc("mark_quote_sold", { p_quote: quoteId });
+  if (error) throw new Error(error.message);
+}
+
+// ------------------------------------------------------------------ signing links
+
+export const signUrl = (token: string) => `https://fivestarcapital.vercel.app/sign/${token}`;
+
+export async function createSignLink(type: "sub_contract" | "change_order", id: string): Promise<string> {
+  const { data, error } = await supabase.rpc("create_sign_request", { p_type: type, p_id: id });
+  if (error) throw new Error(error.message);
+  return signUrl(data as string);
+}
+
+export async function getSignRequest(token: string): Promise<Row> {
+  const { data, error } = await supabase.rpc("get_sign_request", { p_token: token });
+  if (error) throw new Error(error.message);
+  return data as Row;
+}
+
+export async function signDocument(token: string, name: string, agree: boolean, userAgent?: string) {
+  const { error } = await supabase.rpc("sign_document", { p_token: token, p_name: name, p_agree: agree, p_user_agent: userAgent ?? null });
   if (error) throw new Error(error.message);
 }
 

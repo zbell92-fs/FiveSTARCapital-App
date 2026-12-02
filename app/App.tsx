@@ -14,11 +14,13 @@ import {
   type PricedLine,
 } from "@fsc/core";
 import { COMPANIES, type CompanySlug, type PriceBookItem } from "./src/sampleData";
-import { addTask, CO_STATUS_LABEL, loadMe, loadPeople, loadPriceBook, loadProjects, loadSubcontractors, loadTasks, markChangeOrderReviewed,
+import { addTask, CO_STATUS_LABEL, createSignLink, loadMe, loadPeople, loadPriceBook, loadProjects, loadSubcontractors, loadTasks, markChangeOrderReviewed,
   samplePriceBook, sampleProjects, saveChangeOrder, setTaskDone, type Me, type Person, type ProjectView, type SubOption, type TaskView } from "./src/data";
 import { Home } from "./src/Home";
 import { NewProject } from "./src/NewProject";
 import { QuoteBuilder } from "./src/QuoteBuilder";
+import { SignPage } from "./src/SignPage";
+import { Platform } from "react-native";
 import { supabase } from "./src/supabase";
 import { SignIn } from "./src/SignIn";
 import { makeTheme, ThemeContext, useTheme } from "./src/theme";
@@ -39,7 +41,14 @@ async function writePrefs(p: { company: CompanySlug; dark: boolean }) {
   try { await AsyncStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch { /* ignore */ }
 }
 
-export default function App() {
+const signToken = Platform.OS === "web" && typeof window !== "undefined"
+  ? window.location.pathname.match(/^\/sign\/([0-9a-f-]{36})$/i)?.[1] : undefined;
+
+export default function Root() {
+  return signToken ? <SignPage token={signToken} /> : <App />;
+}
+
+function App() {
   const [mode, setMode] = useState<Mode>("loading");
   const [me, setMe] = useState<Me | null>(null);
   const [projects, setProjects] = useState<ProjectView[]>([]);
@@ -136,7 +145,7 @@ export default function App() {
           onCreated={async (id) => { await loadLive(); setScreen({ name: "project", id }); setToast("Project created"); }} />
       )}
       {screen.name === "project" && project && (
-        <ProjectDetail project={project} s={s} wide={wide} onBack={() => setScreen({ name: "projects" })}
+        <ProjectDetail project={project} s={s} wide={wide} canEdit={mode === "live"} onBack={() => setScreen({ name: "projects" })}
           onNewCO={() => setScreen({ name: "changeOrder", id: project.id })} onQuote={() => setScreen({ name: "quote", id: project.id })} />
       )}
       {screen.name === "quote" && project && (
@@ -337,7 +346,7 @@ function ProjectTable({ projects, s, onOpen, onRefresh, onNew }:
   );
 }
 
-function ProjectDetail({ project, s, wide, onBack, onNewCO, onQuote }: { project: ProjectView; s: S; wide: boolean; onBack: () => void; onNewCO: () => void; onQuote: () => void }) {
+function ProjectDetail({ project, s, wide, canEdit, onBack, onNewCO, onQuote }: { project: ProjectView; s: S; wide: boolean; canEdit: boolean; onBack: () => void; onNewCO: () => void; onQuote: () => void }) {
   const c = COMPANIES[project.company];
   const [tab, setTab] = useState<"overview" | "ledger" | "subs" | "cos">(wide ? "ledger" : "overview");
   const signedCOs = project.changeOrders.filter((co) => co.signed);
@@ -419,6 +428,7 @@ function ProjectDetail({ project, s, wide, onBack, onNewCO, onQuote }: { project
               ))}
               <Text style={s.muted}>Paid at {sc.milestones.map((m) => `${m.name} ${whole(m.amount)}`).join(", ")}</Text>
               <Text style={[s.badge, sc.signed ? s.good : s.warn]}>{sc.signed ? "Signed" : "Not signed: payments on hold"}</Text>
+              {!sc.signed && sc.contractId && <SignLink s={s} canEdit={canEdit} label="Get sub's signing link" make={() => createSignLink("sub_contract", sc.contractId!)} />}
             </View>
           ))}
         </View>
@@ -427,7 +437,8 @@ function ProjectDetail({ project, s, wide, onBack, onNewCO, onQuote }: { project
         <View style={{ marginTop: 4 }}>
           {project.changeOrders.length === 0 && <Text style={s.muted}>No change orders yet.</Text>}
           {project.changeOrders.map((co) => (
-            <View key={co.title} style={[s.card, s.titleRow]}>
+            <View key={co.title} style={s.card}>
+            <View style={s.titleRow}>
               <Text style={s.body1}>{co.title}</Text>
               <View style={[s.row, { marginVertical: 0, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }]}>
                 {co.flagged && <Text style={[s.badge, s.warn, { marginTop: 0 }]}>Flagged for review</Text>}
@@ -435,6 +446,10 @@ function ProjectDetail({ project, s, wide, onBack, onNewCO, onQuote }: { project
                   {co.internal ? `Internal · cost ${whole(co.cost)}` : whole(co.price)} · {CO_STATUS_LABEL[co.status]}
                 </Text>
               </View>
+            </View>
+            {!co.internal && (co.status === "approved" || co.status === "sent") && (
+              <SignLink s={s} canEdit={canEdit} label="Get client's signing link" make={() => createSignLink("change_order", co.id)} />
+            )}
             </View>
           ))}
           {!wide && <Pressable style={s.button} onPress={onNewCO}><Text style={s.buttonText}>+ New change order</Text></Pressable>}
@@ -654,6 +669,37 @@ function ChangeOrderBuilder({ project, priceBook, subs, tiers, canSave, s, onBac
       ) : (
         <Text style={[s.badge, s.notice]}>Sign in to save change orders. The sample preview doesn't save.</Text>
       )}
+    </View>
+  );
+}
+
+function SignLink({ s, canEdit, label, make }: { s: S; canEdit: boolean; label: string; make: () => Promise<string> }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const get = async () => {
+    setProblem(null);
+    try { setUrl(await make()); } catch (e: any) { setProblem(e?.message ?? String(e)); }
+  };
+  const copy = async () => {
+    try { await (globalThis as any).navigator?.clipboard?.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* ignore */ }
+  };
+  if (!canEdit) return <Text style={[s.statLabel, { marginTop: 8 }]}>Signing links work once you're signed in.</Text>;
+  return (
+    <View style={{ marginTop: 10 }}>
+      {url ? (
+        <View>
+          <Text style={[s.statLabel, { marginBottom: 4 }]}>Text or email this link. It works for 30 days, no login needed:</Text>
+          <Text selectable style={[s.prop, { fontSize: 12 }]}>{url}</Text>
+          <View style={[s.row, { marginVertical: 4 }]}>
+            <Pressable onPress={copy}><Text style={s.link}>{copied ? "Copied ✓" : "Copy link"}</Text></Pressable>
+            <Pressable onPress={() => (globalThis as any).open?.(url, "_blank")}><Text style={[s.link, { marginLeft: 16 }]}>Open</Text></Pressable>
+          </View>
+        </View>
+      ) : (
+        <Pressable onPress={get}><Text style={s.link}>{label}</Text></Pressable>
+      )}
+      {problem && <Text style={[s.badge, s.warn]}>{problem}</Text>}
     </View>
   );
 }
