@@ -13,3 +13,4 @@ do $$ begin
     create role anon nologin;
   end if;
 end $$;
+create table if not exists auth.users (id uuid primary key, email text);

@@ -15,7 +15,8 @@ Planning docs (source of truth for business rules):
 - `supabase/migrations` — Postgres schema + row-level security (Supabase-compatible).
 - `supabase/seed.sql` — the two real companies, the team, and SAMPLE project data.
 - `supabase/test` — auth shim for plain Postgres + `checks.sql` assertions.
-- `app` — Expo (React Native + web) app. Currently uses `app/src/sampleData.ts`, not the database.
+- `app` — Expo (React Native + web) app. Signs in with Supabase (email + password) and loads live data
+  (`app/src/data.ts`); "Look around with sample data" uses `app/src/sampleData.ts`.
 
 ## Commands
 - `npm test` (root) — core business-rule tests
@@ -56,6 +57,11 @@ Planning docs (source of truth for business rules):
 - Remaining advisor warning (accepted): authenticated users can execute the security-definer helper
   functions (has_role, can_see_project, ...) that RLS policies rely on; they only answer about the caller.
 
+## Logins
+- An admin adds a person as a profile with their email first; when they create a login with that
+  email it links automatically (trigger on auth.users). Signups from unknown emails are refused.
+- Email confirmation is on. Supabase auth `site_url` is still localhost until the web app is hosted.
+
 ## Next up
-Connect the app to the database with logins; then Phase 1 screens
-(projects, change orders, sub contracts, sub portal signing).
+Host the web app (then set Supabase site_url/redirects); Phase 1 screens
+(projects, change orders, sub contracts, sub portal signing) writing to the database.

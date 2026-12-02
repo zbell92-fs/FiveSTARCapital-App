@@ -117,3 +117,18 @@ do $$ begin
 end $$;
 reset role;
 \echo 'ALL DATABASE AND SECURITY CHECKS PASSED'
+
+-- 11. Logins link to team profiles by email; strangers are refused.
+update profiles set email = 'tim@example.com' where id = '22222222-0000-0000-0000-000000000001';
+insert into auth.users (id, email) values ('aaaaaaaa-1111-1111-1111-111111111111', 'TIM@example.com');
+do $$ begin
+  assert exists (select 1 from profiles where id = 'aaaaaaaa-1111-1111-1111-111111111111' and full_name = 'Tim Bell'), 'login not linked';
+  assert (select count(*) from memberships where profile_id = 'aaaaaaaa-1111-1111-1111-111111111111') = 4, 'memberships did not follow the login';
+  begin
+    insert into auth.users (id, email) values (gen_random_uuid(), 'stranger@example.com');
+    raise exception 'stranger signup was allowed';
+  exception when raise_exception then
+    if sqlerrm not like 'This email is not on%' then raise; end if;
+  end;
+end $$;
+\echo 'LOGIN CHECKS PASSED'

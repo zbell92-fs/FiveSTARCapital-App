@@ -1,8 +1,7 @@
-import { useMemo, useState } from "react";
-import { Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ActivityIndicator, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import {
-  buildSubContracts,
   changeOrderCommission,
   formatUSD,
   nextTierHint,
@@ -12,25 +11,76 @@ import {
   type ChangeOrderInput,
   type PricedLine,
 } from "@fsc/core";
-import { COMPANIES, PRICE_BOOK, PROJECTS, SUBS, type CompanySlug, type SampleProject } from "./src/sampleData";
+import { COMPANIES, type CompanySlug, type PriceBookItem } from "./src/sampleData";
+import { loadMe, loadPriceBook, loadProjects, samplePriceBook, sampleProjects, type Me, type ProjectView } from "./src/data";
+import { supabase } from "./src/supabase";
+import { SignIn } from "./src/SignIn";
 
 type Filter = CompanySlug | "both";
 type Screen = { name: "projects" } | { name: "project"; id: string } | { name: "changeOrder"; id: string };
+type Mode = "loading" | "signedOut" | "live" | "sample";
 
 const pct = (v: number | null) => (v === null ? "–" : `${(v * 100).toFixed(1)}%`);
 
 export default function App() {
+  const [mode, setMode] = useState<Mode>("loading");
+  const [me, setMe] = useState<Me | null>(null);
+  const [projects, setProjects] = useState<ProjectView[]>([]);
+  const [priceBook, setPriceBook] = useState<PriceBookItem[]>([]);
+  const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("both");
   const [screen, setScreen] = useState<Screen>({ name: "projects" });
   const brand = filter === "both" ? "#2f3b33" : COMPANIES[filter].color;
 
-  const project = "id" in screen ? PROJECTS.find((p) => p.id === screen.id) : undefined;
+  const loadLive = useCallback(async () => {
+    setError(null);
+    try {
+      const who = await loadMe();
+      if (!who) { setMode("signedOut"); return; }
+      setMe(who);
+      const [p, pb] = await Promise.all([loadProjects(), loadPriceBook()]);
+      setProjects(p);
+      setPriceBook(pb);
+      setMode("live");
+    } catch (e: any) {
+      setError(e?.message ?? String(e));
+      setMode("live");
+    }
+  }, []);
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => (data.session ? loadLive() : setMode("signedOut")));
+    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_IN") loadLive();
+      if (event === "SIGNED_OUT") { setMode("signedOut"); setMe(null); setProjects([]); }
+    });
+    return () => sub.subscription.unsubscribe();
+  }, [loadLive]);
+
+  const startSample = () => {
+    setProjects(sampleProjects());
+    setPriceBook(samplePriceBook());
+    setMe(null);
+    setMode("sample");
+  };
+
+  if (mode === "loading") {
+    return <View style={styles.center}><ActivityIndicator size="large" color="#225238" /></View>;
+  }
+  if (mode === "signedOut") return <SignIn onPreview={startSample} />;
+
+  const project = "id" in screen ? projects.find((p) => p.id === screen.id) : undefined;
 
   return (
     <SafeAreaView style={styles.root}>
       <StatusBar style="light" />
       <View style={[styles.header, { backgroundColor: brand }]}>
-        <Text style={styles.appName}>FiveStarCapital</Text>
+        <View style={styles.headerTop}>
+          <Text style={styles.appName}>FiveStarCapital</Text>
+          <Pressable onPress={() => (mode === "sample" ? setMode("signedOut") : supabase.auth.signOut())}>
+            <Text style={styles.signOut}>{me ? `${me.name} · Sign out` : "Sign in"}</Text>
+          </Pressable>
+        </View>
         <View style={styles.switcher}>
           {(["both", "fivestar", "capital"] as Filter[]).map((f) => (
             <Pressable key={f} onPress={() => { setFilter(f); setScreen({ name: "projects" }); }}
@@ -42,30 +92,39 @@ export default function App() {
           ))}
         </View>
       </View>
-      <View style={styles.sampleBanner}>
-        <Text style={styles.sampleText}>Preview with SAMPLE data. Not connected to the live database yet.</Text>
-      </View>
+      {mode === "sample" && (
+        <View style={styles.sampleBanner}>
+          <Text style={styles.sampleText}>Preview with SAMPLE data. Sign in to see the live database.</Text>
+        </View>
+      )}
       <ScrollView contentContainerStyle={styles.body}>
+        {error && <Text style={[styles.badge, styles.warn]}>Couldn't load data: {error}</Text>}
         {screen.name === "projects" && (
-          <ProjectList filter={filter} onOpen={(id) => setScreen({ name: "project", id })} />
+          <ProjectList projects={projects} filter={filter} onOpen={(id) => setScreen({ name: "project", id })}
+            onRefresh={mode === "live" ? loadLive : undefined} />
         )}
         {screen.name === "project" && project && (
           <ProjectDetail project={project} onBack={() => setScreen({ name: "projects" })}
             onNewCO={() => setScreen({ name: "changeOrder", id: project.id })} />
         )}
         {screen.name === "changeOrder" && project && (
-          <ChangeOrderBuilder project={project} onBack={() => setScreen({ name: "project", id: project.id })} />
+          <ChangeOrderBuilder project={project} priceBook={priceBook} onBack={() => setScreen({ name: "project", id: project.id })} />
         )}
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-function ProjectList({ filter, onOpen }: { filter: Filter; onOpen: (id: string) => void }) {
-  const list = PROJECTS.filter((p) => filter === "both" || p.company === filter);
+function ProjectList({ projects, filter, onOpen, onRefresh }:
+  { projects: ProjectView[]; filter: Filter; onOpen: (id: string) => void; onRefresh?: () => void }) {
+  const list = projects.filter((p) => filter === "both" || p.company === filter);
   return (
     <View>
-      <Text style={styles.h1}>Projects</Text>
+      <View style={styles.headerTop}>
+        <Text style={styles.h1}>Projects</Text>
+        {onRefresh && <Pressable onPress={onRefresh}><Text style={styles.link}>Refresh</Text></Pressable>}
+      </View>
+      {list.length === 0 && <Text style={styles.muted}>No projects you can see yet.</Text>}
       {list.map((p) => {
         const c = COMPANIES[p.company];
         const t = totals(p.lines);
@@ -85,22 +144,21 @@ function ProjectList({ filter, onOpen }: { filter: Filter; onOpen: (id: string) 
   );
 }
 
-function ProjectDetail({ project, onBack, onNewCO }: { project: SampleProject; onBack: () => void; onNewCO: () => void }) {
+function ProjectDetail({ project, onBack, onNewCO }: { project: ProjectView; onBack: () => void; onNewCO: () => void }) {
   const c = COMPANIES[project.company];
-  const subContracts = buildSubContracts(project.lines, project.assignments, project.milestones);
   const signedCOs = project.changeOrders.filter((co) => co.signed);
+  const subName = Object.fromEntries(project.subs.map((s) => [s.id, s.name]));
 
   const ledger = projectLedger(
     {
       original: totals(project.lines).price,
-      approvedChangeOrders: signedCOs.map((co) => totals(co.lines).price),
-      payments: project.milestones.filter((m) => m.paid).map((m) => m.amount),
+      approvedChangeOrders: signedCOs.map((co) => co.price),
+      payments: project.payments,
     },
-    Object.fromEntries(subContracts.map((sc) => [sc.subcontractorId, {
-      original: sc.total,
-      // In this preview, change order lines go to DSS (the lighting sub)
-      approvedChangeOrders: sc.subcontractorId === "dss" ? signedCOs.map((co) => totals(co.lines).cost) : [],
-      payments: [],
+    Object.fromEntries(project.subs.map((s) => [s.id, {
+      original: s.total,
+      approvedChangeOrders: s.changeOrderCost ? [s.changeOrderCost] : [],
+      payments: s.paid ? [s.paid] : [],
     }])),
   );
 
@@ -113,31 +171,28 @@ function ProjectDetail({ project, onBack, onNewCO }: { project: SampleProject; o
       <Text style={styles.h2}>Project ledger</Text>
       <LedgerCard name="Client" row={ledger.client} />
       {Object.entries(ledger.subs).map(([id, r]) => (
-        <LedgerCard key={id} name={SUBS[id]?.name ?? id} row={r} />
+        <LedgerCard key={id} name={subName[id] ?? id} row={r} />
       ))}
       <Text style={styles.muted}>Gross profit {formatUSD(ledger.grossProfit)} · job cost {pct(ledger.costPct)}</Text>
 
       <Text style={styles.h2}>Sub contracts (built from the sold quote, at cost)</Text>
-      {subContracts.length === 0 && <Text style={styles.muted}>No subs assigned yet. Assign subs to build contracts automatically.</Text>}
-      {subContracts.map((sc) => {
-        const sub = SUBS[sc.subcontractorId];
-        return (
-          <View key={sc.subcontractorId} style={styles.card}>
-            <Text style={styles.cardTitle}>{sub?.name}: {formatUSD(sc.total)}</Text>
-            {sc.lines.map((l) => (
-              <Text key={l.id} style={styles.muted}>{l.description}: {l.quantity} {l.unit} × {formatUSD(l.unitCost)}</Text>
-            ))}
-            <Text style={styles.muted}>Paid at: {sc.milestones.map((m) => `${m.name} ${formatUSD(m.amount)}`).join(", ")}</Text>
-            <Text style={[styles.badge, sub?.signed ? styles.good : styles.warn]}>
-              {sub?.signed ? "Signed" : "Not signed: payments on hold"}
-            </Text>
-          </View>
-        );
-      })}
+      {project.subs.length === 0 && <Text style={styles.muted}>No subs assigned yet. Assign subs to build contracts automatically.</Text>}
+      {project.subs.map((sc) => (
+        <View key={sc.id} style={styles.card}>
+          <Text style={styles.cardTitle}>{sc.name}: {formatUSD(sc.total)}</Text>
+          {sc.lines.map((l, i) => (
+            <Text key={l.id || i} style={styles.muted}>{l.description}: {l.quantity} {l.unit} × {formatUSD(l.unitCost)}</Text>
+          ))}
+          <Text style={styles.muted}>Paid at: {sc.milestones.map((m) => `${m.name} ${formatUSD(m.amount)}`).join(", ")}</Text>
+          <Text style={[styles.badge, sc.signed ? styles.good : styles.warn]}>
+            {sc.signed ? "Signed" : "Not signed: payments on hold"}
+          </Text>
+        </View>
+      ))}
 
       <Text style={styles.h2}>Change orders</Text>
       {project.changeOrders.map((co) => (
-        <Text key={co.title} style={styles.muted}>{co.title}: {formatUSD(totals(co.lines).price)} {co.signed ? "(signed)" : "(pending)"}</Text>
+        <Text key={co.title} style={styles.muted}>{co.title}: {formatUSD(co.price)} {co.signed ? "(signed)" : "(pending)"}</Text>
       ))}
       <Pressable style={[styles.button, { backgroundColor: c.color }]} onPress={onNewCO}>
         <Text style={styles.buttonText}>+ New change order</Text>
@@ -146,18 +201,19 @@ function ProjectDetail({ project, onBack, onNewCO }: { project: SampleProject; o
   );
 }
 
-function ChangeOrderBuilder({ project, onBack }: { project: SampleProject; onBack: () => void }) {
+function ChangeOrderBuilder({ project, priceBook, onBack }: { project: ProjectView; priceBook: PriceBookItem[]; onBack: () => void }) {
   const c = COMPANIES[project.company];
+  const PRICE_BOOK = priceBook;
   const [lines, setLines] = useState<PricedLine[]>([]);
-  const [itemId, setItemId] = useState(PRICE_BOOK[0]!.id);
+  const [itemId, setItemId] = useState(PRICE_BOOK[0]?.id ?? "");
   const [qty, setQty] = useState("1");
   const [price, setPrice] = useState<string>("");
   const [internal, setInternal] = useState(false);
 
   const addLine = (sign: 1 | -1) => {
-    const item = PRICE_BOOK.find((i) => i.id === itemId)!;
+    const item = PRICE_BOOK.find((i) => i.id === itemId);
     const q = Number(qty) || 0;
-    if (!q) return;
+    if (!item || !q) return;
     const unitPrice = price ? Math.round(Number(price) * 100) : item.unitPrice;
     setLines([...lines, { id: `${Date.now()}`, description: item.name, quantity: sign * q, unit: item.unit,
       unitCost: item.unitCost, unitPrice: internal ? 0 : unitPrice, trade: item.trade }]);
@@ -196,7 +252,7 @@ function ChangeOrderBuilder({ project, onBack }: { project: SampleProject; onBac
         <TextInput style={styles.input} value={qty} onChangeText={setQty} keyboardType="numeric" placeholder="Qty" />
         {!internal && (
           <TextInput style={styles.input} value={price} onChangeText={setPrice} keyboardType="numeric"
-            placeholder={`Price/unit (${formatUSD(PRICE_BOOK.find((i) => i.id === itemId)!.unitPrice)})`} />
+            placeholder={`Price/unit (${formatUSD(PRICE_BOOK.find((i) => i.id === itemId)?.unitPrice ?? 0)})`} />
         )}
       </View>
       <View style={styles.row}>
@@ -248,6 +304,9 @@ function LedgerCard({ name, row }: { name: string; row: LedgerRowData }) {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: "#f5f6f4" },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "#f5f6f4" },
+  headerTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  signOut: { color: "#fff", opacity: 0.9, fontSize: 13 },
   header: { paddingHorizontal: 16, paddingVertical: 14, gap: 10 },
   appName: { color: "#fff", fontSize: 20, fontWeight: "700" },
   switcher: { flexDirection: "row", gap: 8 },
