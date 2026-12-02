@@ -20,6 +20,7 @@ import { Home } from "./src/Home";
 import { NewProject } from "./src/NewProject";
 import { QuoteBuilder } from "./src/QuoteBuilder";
 import { SignPage } from "./src/SignPage";
+import { ProjectField, type FieldTab } from "./src/ProjectField";
 import { Platform } from "react-native";
 import { supabase } from "./src/supabase";
 import { SignIn } from "./src/SignIn";
@@ -145,7 +146,7 @@ function App() {
           onCreated={async (id) => { await loadLive(); setScreen({ name: "project", id }); setToast("Project created"); }} />
       )}
       {screen.name === "project" && project && (
-        <ProjectDetail project={project} s={s} wide={wide} canEdit={mode === "live"} onBack={() => setScreen({ name: "projects" })}
+        <ProjectDetail project={project} s={s} wide={wide} canEdit={mode === "live"} subs={subOptions} onBack={() => setScreen({ name: "projects" })}
           onNewCO={() => setScreen({ name: "changeOrder", id: project.id })} onQuote={() => setScreen({ name: "quote", id: project.id })} />
       )}
       {screen.name === "quote" && project && (
@@ -346,9 +347,9 @@ function ProjectTable({ projects, s, onOpen, onRefresh, onNew }:
   );
 }
 
-function ProjectDetail({ project, s, wide, canEdit, onBack, onNewCO, onQuote }: { project: ProjectView; s: S; wide: boolean; canEdit: boolean; onBack: () => void; onNewCO: () => void; onQuote: () => void }) {
+function ProjectDetail({ project, s, wide, canEdit, subs, onBack, onNewCO, onQuote }: { project: ProjectView; s: S; wide: boolean; canEdit: boolean; subs: SubOption[]; onBack: () => void; onNewCO: () => void; onQuote: () => void }) {
   const c = COMPANIES[project.company];
-  const [tab, setTab] = useState<"overview" | "ledger" | "subs" | "cos">(wide ? "ledger" : "overview");
+  const [tab, setTab] = useState<"overview" | "ledger" | "subs" | "cos" | FieldTab>(wide ? "ledger" : "overview");
   const signedCOs = project.changeOrders.filter((co) => co.signed);
   const subName = Object.fromEntries(project.subs.map((x) => [x.id, x.name]));
   const ledger = projectLedger(
@@ -360,7 +361,8 @@ function ProjectDetail({ project, s, wide, canEdit, onBack, onNewCO, onQuote }: 
   const unsigned = project.subs.filter((x) => !x.signed).length;
   const tabs: [typeof tab, string][] = [
     ...(wide ? [] : [["overview", "Overview"]] as [typeof tab, string][]),
-    ["ledger", "Ledger"], ["subs", `Subs ${project.subs.length}`], ["cos", wide ? `Change orders ${project.changeOrders.length}` : `COs ${project.changeOrders.length}`]];
+    ["ledger", "Ledger"], ["subs", `Subs ${project.subs.length}`], ["cos", wide ? `Change orders ${project.changeOrders.length}` : `COs ${project.changeOrders.length}`],
+    ["schedule", "Schedule"], ["field", "Field log"], ["punch", "Punch list"], ["permits", "Permits"], ["warranty", "Warranty"]];
   const activeTab = wide && tab === "overview" ? "ledger" : tab;
 
   const hero = (
@@ -380,18 +382,19 @@ function ProjectDetail({ project, s, wide, canEdit, onBack, onNewCO, onQuote }: 
     <Text style={[s.badge, s.warn]}>{unsigned} sub contract{unsigned > 1 ? "s" : ""} not signed: payments on hold</Text>
   );
 
-  const tabBar = (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.tabs}>
-      {tabs.map(([key, label]) => (
-        <Pressable key={key} onPress={() => setTab(key)} style={[s.tab, activeTab === key && s.tabOn]}>
-          <Text style={[s.tabText, activeTab === key && s.tabTextOn]}>{label}</Text>
-        </Pressable>
-      ))}
-    </ScrollView>
-  );
+  const tabButtons = tabs.map(([key, label]) => (
+    <Pressable key={key} onPress={() => setTab(key)} style={[s.tab, activeTab === key && s.tabOn]}>
+      <Text style={[s.tabText, activeTab === key && s.tabTextOn]}>{label}</Text>
+    </Pressable>
+  ));
+  const tabBar = wide
+    ? <View style={[s.tabs, { flexDirection: "row", flexWrap: "wrap" }]}>{tabButtons}</View>
+    : <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.tabs}>{tabButtons}</ScrollView>;
 
+  const isField = ["schedule", "field", "punch", "permits", "warranty"].includes(activeTab);
   const tabContent = (
     <>
+      {isField && <ProjectField s={s} project={project} subs={subs} canEdit={canEdit} tab={activeTab as FieldTab} onNewCO={onNewCO} />}
       {activeTab === "overview" && (
         <View>
           {hero}

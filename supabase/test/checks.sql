@@ -301,3 +301,36 @@ do $$ begin
 end $$;
 reset role;
 \echo 'SIGNING CHECKS PASSED'
+
+-- 17. Scheduling and field: job walk closes the task and asks for a PM; warranty and issues route to the right person.
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000009'; -- Erik books the job walk on the Capital test job
+update projects set job_walk_at = now() + interval '3 days' where client_id = '55555555-0000-0000-0000-000000000099';
+reset role;
+do $$ declare pid uuid; begin
+  select id into pid from projects where client_id = '55555555-0000-0000-0000-000000000099';
+  assert (select status from tasks where source = 'job_walk' and project_id = pid) = 'done', 'job walk task should close';
+  assert (select status from projects where id = pid) = 'job_walk', 'project should move to job walk';
+  assert (select count(*) from tasks where source = 'assign_pm' and project_id = pid and status = 'open') >= 1, 'admins should get assign-PM task';
+  update projects set pm_id = '22222222-0000-0000-0000-000000000007' where id = pid; -- Ryan assigned
+  assert (select count(*) from tasks where source = 'assign_pm' and project_id = pid and status = 'open') = 0, 'assign-PM task should close';
+end $$;
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000007'; -- Ryan (PM) schedules a phase and logs an issue
+insert into schedule_items (project_id, name, trade, start_date, end_date)
+select id, 'Concrete', 'concrete', current_date, current_date + 1 from projects where client_id = '55555555-0000-0000-0000-000000000099';
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000099'; -- DSS portal login: can see the sample job's schedule? (no items there) and flag an issue on its own job
+insert into issues (project_id, description) values ('77777777-0000-0000-0000-000000000001', 'Buried concrete found under the lawn area');
+reset role;
+do $$ begin
+  assert exists (select 1 from tasks where source = 'issue' and assignee_id = '22222222-0000-0000-0000-000000000006'), 'issue should become a task for the PM';
+end $$;
+-- warranty after 90 days goes to admins; within 90 days to the PM
+update projects set completed_at = now() - interval '10 days' where id = '77777777-0000-0000-0000-000000000001';
+insert into warranty_tickets (project_id, description, category) values ('77777777-0000-0000-0000-000000000001', 'Sprinkler head broken', 'underground');
+do $$ begin
+  assert exists (select 1 from tasks where source = 'warranty' and assignee_id = '22222222-0000-0000-0000-000000000006' and title like '%Sprinkler%'), 'recent warranty should go to PM';
+end $$;
+\echo 'SCHEDULE AND FIELD CHECKS PASSED'
