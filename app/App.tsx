@@ -10,10 +10,12 @@ import {
   projectLedger,
   totals,
   type ChangeOrderInput,
+  type CommissionTier,
   type PricedLine,
 } from "@fsc/core";
 import { COMPANIES, type CompanySlug, type PriceBookItem } from "./src/sampleData";
-import { loadMe, loadPriceBook, loadProjects, samplePriceBook, sampleProjects, type Me, type ProjectView } from "./src/data";
+import { CO_STATUS_LABEL, loadMe, loadPriceBook, loadProjects, loadSubcontractors, samplePriceBook, sampleProjects, saveChangeOrder,
+  type Me, type ProjectView, type SubOption } from "./src/data";
 import { supabase } from "./src/supabase";
 import { SignIn } from "./src/SignIn";
 import { makeTheme, ThemeContext, useTheme, type Theme } from "./src/theme";
@@ -38,6 +40,8 @@ export default function App() {
   const [me, setMe] = useState<Me | null>(null);
   const [projects, setProjects] = useState<ProjectView[]>([]);
   const [priceBook, setPriceBook] = useState<PriceBookItem[]>([]);
+  const [subOptions, setSubOptions] = useState<SubOption[]>([]);
+  const [toast, setToast] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [company, setCompany] = useState<CompanySlug>("fivestar");
   const [dark, setDark] = useState(false);
@@ -60,9 +64,10 @@ export default function App() {
       const who = await loadMe();
       if (!who) { setMode("signedOut"); return; }
       setMe(who);
-      const [p, pb] = await Promise.all([loadProjects(), loadPriceBook()]);
+      const [p, pb, so] = await Promise.all([loadProjects(), loadPriceBook(), loadSubcontractors()]);
       setProjects(p);
       setPriceBook(pb);
+      setSubOptions(so);
       setMode("live");
     } catch (e: any) {
       setError(e?.message ?? String(e));
@@ -82,6 +87,7 @@ export default function App() {
   const startSample = () => {
     setProjects(sampleProjects());
     setPriceBook(samplePriceBook());
+    setSubOptions([{ id: "wcp", name: "West Coast Pavingstone", trades: ["concrete", "pavers"] }, { id: "dss", name: "DSS Landscape", trades: ["sod", "lighting", "planting"] }]);
     setMe(null);
     setMode("sample");
   };
@@ -92,12 +98,13 @@ export default function App() {
   if (mode === "signedOut") return <SignIn onPreview={startSample} />;
 
   const project = "id" in screen ? projects.find((p) => p.id === screen.id) : undefined;
-  const switchCompany = (c: CompanySlug) => { setCompany(c); setScreen({ name: "projects" }); };
+  const switchCompany = (c: CompanySlug) => { setCompany(c); setScreen({ name: "projects" }); setToast(null); };
 
   const signOut = () => (mode === "sample" ? setMode("signedOut") : supabase.auth.signOut());
   const content = (
     <>
       {error && <Text style={[s.badge, s.warn]}>Couldn't load data: {error}</Text>}
+      {toast && <Pressable onPress={() => setToast(null)}><Text style={[s.badge, s.good, { marginBottom: 12 }]}>✓ {toast}</Text></Pressable>}
       {screen.name === "projects" && (wide
         ? <ProjectTable projects={projects.filter((p) => p.company === company)} s={s}
             onOpen={(id) => setScreen({ name: "project", id })} onRefresh={mode === "live" ? loadLive : undefined} />
@@ -109,8 +116,9 @@ export default function App() {
       )}
       {screen.name === "changeOrder" && project && (
         <View style={wide ? { maxWidth: 760 } : undefined}>
-          <ChangeOrderBuilder project={project} priceBook={priceBook} s={s}
-            onBack={() => setScreen({ name: "project", id: project.id })} />
+          <ChangeOrderBuilder project={project} priceBook={priceBook} subs={subOptions} tiers={me?.coTiers} canSave={mode === "live"} s={s}
+            onBack={() => setScreen({ name: "project", id: project.id })}
+            onSaved={async (n) => { await loadLive(); setScreen({ name: "project", id: project.id }); setToast(`Change order ${n} saved`); }} />
         </View>
       )}
     </>
@@ -380,7 +388,12 @@ function ProjectDetail({ project, s, wide, onBack, onNewCO }: { project: Project
           {project.changeOrders.map((co) => (
             <View key={co.title} style={[s.card, s.titleRow]}>
               <Text style={s.body1}>{co.title}</Text>
-              <Text style={[s.badge, { marginTop: 0 }, co.signed ? s.good : s.notice]}>{whole(co.price)} · {co.signed ? "Signed" : "Pending"}</Text>
+              <View style={[s.row, { marginVertical: 0, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }]}>
+                {co.flagged && <Text style={[s.badge, s.warn, { marginTop: 0 }]}>Flagged for review</Text>}
+                <Text style={[s.badge, { marginTop: 0 }, co.signed ? s.good : co.status === "approved" ? s.info : s.notice]}>
+                  {co.internal ? `Internal · cost ${whole(co.cost)}` : whole(co.price)} · {CO_STATUS_LABEL[co.status]}
+                </Text>
+              </View>
             </View>
           ))}
           {!wide && <Pressable style={s.button} onPress={onNewCO}><Text style={s.buttonText}>+ New change order</Text></Pressable>}
@@ -435,35 +448,87 @@ function ProjectDetail({ project, s, wide, onBack, onNewCO }: { project: Project
   );
 }
 
-function ChangeOrderBuilder({ project, priceBook, s, onBack }: { project: ProjectView; priceBook: PriceBookItem[]; s: S; onBack: () => void }) {
+type BuilderLine = PricedLine & { itemId: string; subId?: string };
+
+function ChangeOrderBuilder({ project, priceBook, subs, tiers, canSave, s, onBack, onSaved }: {
+  project: ProjectView; priceBook: PriceBookItem[]; subs: SubOption[]; tiers?: CommissionTier[]; canSave: boolean;
+  s: S; onBack: () => void; onSaved: (number: number) => void;
+}) {
   const theme = useTheme();
-  const [lines, setLines] = useState<PricedLine[]>([]);
+  const [title, setTitle] = useState("");
+  const [reason, setReason] = useState("");
+  const [origin, setOrigin] = useState<"client" | "sub" | "pm">("client");
+  const [lines, setLines] = useState<BuilderLine[]>([]);
   const [itemId, setItemId] = useState(priceBook[0]?.id ?? "");
   const [qty, setQty] = useState("1");
   const [price, setPrice] = useState("");
   const [internal, setInternal] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  // Default each new line to the sub already on the job for that trade.
+  const defaultSub = (trade?: string) =>
+    project.subs.find((x) => subs.find((o) => o.id === x.id)?.trades.includes(trade ?? ""))?.id ?? project.subs[0]?.id;
 
   const addLine = (sign: 1 | -1) => {
     const item = priceBook.find((i) => i.id === itemId);
     const q = Number(qty) || 0;
     if (!item || !q) return;
     const unitPrice = price ? Math.round(Number(price) * 100) : item.unitPrice;
-    setLines([...lines, { id: `${Date.now()}`, description: item.name, quantity: sign * q, unit: item.unit,
-      unitCost: item.unitCost, unitPrice: internal ? 0 : unitPrice, trade: item.trade }]);
+    setLines([...lines, { id: `${Date.now()}`, itemId: item.id, description: item.name, quantity: sign * q, unit: item.unit,
+      unitCost: item.unitCost, unitPrice: internal ? 0 : unitPrice, trade: item.trade, subId: defaultSub(item.trade) }]);
+    setPrice("");
   };
+  const setLineSub = (id: string, subId: string) => setLines(lines.map((l) => (l.id === id ? { ...l, subId } : l)));
+  const removeLine = (id: string) => setLines(lines.filter((l) => l.id !== id));
 
-  const co: ChangeOrderInput = { type: internal ? "internal" : "client_billed", origin: "pm", lines };
+  const co: ChangeOrderInput = { type: internal ? "internal" : "client_billed", origin, lines };
   const t = useMemo(() => totals(lines), [lines]);
-  const commission = changeOrderCommission(co);
-  const hint = nextTierHint(co);
+  const commission = changeOrderCommission(co, tiers);
+  const hint = nextTierHint(co, tiers);
   const flags = ownerReviewFlags(co);
+
+  const save = async (approve: boolean) => {
+    setProblem(null);
+    if (!title.trim()) return setProblem("Give the change order a short title, like \"Add landscape lighting\".");
+    if (lines.length === 0) return setProblem("Add at least one line from the price book.");
+    if (lines.some((l) => !l.subId)) return setProblem("Choose which sub does the work on every line.");
+    setSaving(true);
+    try {
+      const number = await saveChangeOrder({
+        projectId: project.id, title, reason, type: internal ? "internal" : "client_billed", origin, approve,
+        ownerFlagged: flags.flagged,
+        lines: lines.map((l) => ({ priceBookItemId: l.itemId, description: l.description, quantity: l.quantity, unit: l.unit,
+          unitCost: l.unitCost, unitPrice: l.unitPrice, subcontractorId: l.subId })),
+      });
+      onSaved(number);
+    } catch (e: any) {
+      setProblem(e?.message ?? String(e));
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <View>
-      <Pressable onPress={onBack}><Text style={s.link}>‹ Back to project</Text></Pressable>
-      <Text style={s.h1}>New change order</Text>
+      <Pressable onPress={onBack}><Text style={s.crumb}>‹ Back to project</Text></Pressable>
+      <Text style={[s.title, { marginTop: 6 }]}>New change order</Text>
       <Text style={s.muted}>{project.client} · {project.name}</Text>
 
+      <Text style={s.h2}>What is it</Text>
+      <TextInput style={[s.input, { flex: 0 }]} value={title} onChangeText={setTitle} placeholder="Title, e.g. Add landscape lighting"
+        placeholderTextColor={theme.textMuted} />
+      <TextInput style={[s.input, { flex: 0, marginTop: 8, minHeight: 64 }]} value={reason} onChangeText={setReason} multiline
+        placeholder="Reason or notes (optional)" placeholderTextColor={theme.textMuted} />
+      <View style={s.rowWrap}>
+        {(["client", "sub", "pm"] as const).map((o) => (
+          <Pressable key={o} onPress={() => setOrigin(o)} style={[s.chip, { marginTop: 8 }, origin === o && s.chipOn]}>
+            <Text style={[s.chipText, origin === o && s.chipTextOn]}>
+              {o === "client" ? "Client asked" : o === "sub" ? "Sub found something" : "PM upsell"}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
       <View style={s.row}>
         {[false, true].map((v) => (
           <Pressable key={String(v)} onPress={() => setInternal(v)} style={[s.chip, internal === v && s.chipOn]}>
@@ -492,8 +557,23 @@ function ChangeOrderBuilder({ project, priceBook, s, onBack }: { project: Projec
         <Pressable style={[s.button, s.buttonGhost]} onPress={() => addLine(-1)}><Text style={s.buttonGhostText}>Deduct (credit)</Text></Pressable>
       </View>
 
+      {lines.length > 0 && <Text style={s.h2}>Lines</Text>}
       {lines.map((l) => (
-        <Text key={l.id} style={s.muted}>{l.quantity > 0 ? "+" : "−"} {Math.abs(l.quantity)} {l.unit} {l.description} · price {formatUSD(Math.round(l.quantity * l.unitPrice))} · cost {formatUSD(Math.round(l.quantity * l.unitCost))}</Text>
+        <View key={l.id} style={s.card}>
+          <View style={s.titleRow}>
+            <Text style={s.body1}>{l.quantity > 0 ? "+" : "−"} {Math.abs(l.quantity)} {l.unit} · {l.description}</Text>
+            <Pressable onPress={() => removeLine(l.id)}><Text style={s.link}>Remove</Text></Pressable>
+          </View>
+          <Text style={s.muted}>Client {formatUSD(Math.round(l.quantity * l.unitPrice))} · Sub cost {formatUSD(Math.round(l.quantity * l.unitCost))}</Text>
+          <Text style={[s.statLabel, { marginTop: 8 }]}>Sub doing the work</Text>
+          <View style={s.rowWrap}>
+            {subs.map((o) => (
+              <Pressable key={o.id} onPress={() => setLineSub(l.id, o.id)} style={[s.chip, { marginTop: 6 }, l.subId === o.id && s.chipOn]}>
+                <Text style={[s.chipText, l.subId === o.id && s.chipTextOn]}>{o.name}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
       ))}
 
       <View style={s.card}>
@@ -505,12 +585,26 @@ function ChangeOrderBuilder({ project, priceBook, s, onBack }: { project: Projec
         <Text style={s.body1}>Profit {formatUSD(t.profit)}</Text>
         <Text style={s.body1}>
           Commission: {commission.eligible
-            ? `${formatUSD(commission.total)} (${formatUSD(commission.immediate)} now + ${formatUSD(commission.monthEndBonus)} month-end bonus)`
+            ? `${formatUSD(commission.total)} (${formatUSD(commission.immediate)} when paid + ${formatUSD(commission.monthEndBonus)} month-end bonus)`
             : `none (${commission.reason})`}
         </Text>
         {hint && <Text style={[s.badge, s.info]}>Raise the price {formatUSD(hint.raisePriceBy)} to reach the {(hint.toRate * 100).toFixed(0)}% tier</Text>}
         {flags.flagged && <Text style={[s.badge, s.warn]}>Tim will be flagged to review: {flags.reasons.join("; ")}</Text>}
       </View>
+
+      {problem && <Text style={[s.badge, s.warn]}>{problem}</Text>}
+      {canSave ? (
+        <View style={s.row}>
+          <Pressable style={[s.button, saving && { opacity: 0.6 }]} disabled={saving} onPress={() => save(true)}>
+            <Text style={s.buttonText}>{saving ? "Saving…" : "Approve change order"}</Text>
+          </Pressable>
+          <Pressable style={[s.button, s.buttonGhost]} disabled={saving} onPress={() => save(false)}>
+            <Text style={s.buttonGhostText}>Save as draft</Text>
+          </Pressable>
+        </View>
+      ) : (
+        <Text style={[s.badge, s.notice]}>Sign in to save change orders. The sample preview doesn't save.</Text>
+      )}
     </View>
   );
 }

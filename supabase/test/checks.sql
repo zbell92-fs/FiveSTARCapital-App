@@ -132,3 +132,27 @@ do $$ begin
   end;
 end $$;
 \echo 'LOGIN CHECKS PASSED'
+
+-- 12. Saving change orders: the assigned PM can; a designer not on the job can't.
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000006'; -- Zachary (PM on the sample job)
+insert into change_orders (id, project_id, number, title, origin, status, sold_by, approved_by, approved_at, owner_flagged)
+values ('eeeeeeee-0000-0000-0000-000000000002', '77777777-0000-0000-0000-000000000001', 2, 'Extra plants', 'client',
+        'approved', '22222222-0000-0000-0000-000000000006', '22222222-0000-0000-0000-000000000006', now(), true);
+insert into change_order_lines (change_order_id, description, quantity, unit, unit_cost, unit_price, subcontractor_id)
+values ('eeeeeeee-0000-0000-0000-000000000002', 'Plants', 10, 'unit', 14000, 15820, '33333333-0000-0000-0000-000000000001');
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000010'; -- Paul (designer, not on the job)
+do $$ begin
+  begin
+    insert into change_orders (project_id, number, title, origin) values ('77777777-0000-0000-0000-000000000001', 3, 'Sneaky', 'pm');
+    raise exception 'designer saved a change order';
+  exception when insufficient_privilege then null;
+  end;
+end $$;
+reset role;
+do $$ begin
+  -- approved change order raises DSS's side of the ledger right away
+  assert (select change_orders from project_sub_ledger where subcontractor_id = '33333333-0000-0000-0000-000000000001') = 72000 + 140000,
+    'approved CO should increase the sub ledger';
+end $$;
+\echo 'CHANGE ORDER CHECKS PASSED'

@@ -81,4 +81,6 @@ Planning docs (source of truth for business rules):
   hairline borders, one solid brand-colored hero tile for the key number, large label-over-number stat tiles.
 
 ## Next up
-Phase 1 screens (projects, change orders, sub contracts, sub portal signing) writing to the database.
+- Phase 1 continued: client signature on change orders, create projects, sub contracts + sub portal signing.
+- Home dashboard for every signed-in person (Tim asked Dec 2): overview of their own work, tasks assigned
+  to them, approvals waiting, money owed to them, by role. Needs a tasks table.

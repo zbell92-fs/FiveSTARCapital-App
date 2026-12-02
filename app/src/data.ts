@@ -1,5 +1,5 @@
 // View models the screens use, loaded either from the live database or from sample data.
-import { buildSubContracts, lineCost, linePrice, sum, totals, type PricedLine } from "@fsc/core";
+import { buildSubContracts, lineCost, linePrice, sum, totals, type CommissionTier, type PricedLine } from "@fsc/core";
 import { supabase } from "./supabase";
 import { COMPANIES, PRICE_BOOK, PROJECTS, SUBS, type CompanySlug, type PriceBookItem } from "./sampleData";
 
@@ -14,12 +14,23 @@ export interface SubView {
   paid: number;
 }
 
+export type CoStatus = "draft" | "approved" | "sent" | "client_signed" | "void";
+
 export interface ChangeOrderView {
   title: string;
   price: number;
   cost: number;
   signed: boolean;
+  status: CoStatus;
+  internal: boolean;
+  flagged: boolean;
 }
+
+export const CO_STATUS_LABEL: Record<CoStatus, string> = {
+  draft: "Draft", approved: "Approved", sent: "Sent to client", client_signed: "Client signed", void: "Void",
+};
+
+export interface SubOption { id: string; name: string; trades: string[] }
 
 export interface ProjectView {
   id: string;
@@ -40,6 +51,7 @@ export interface Me {
   name: string;
   roles: string[];
   companies: CompanySlug[]; // companies this person works in
+  coTiers?: CommissionTier[]; // personal change order commission tiers (e.g. Scott Armstrong)
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -64,7 +76,8 @@ export function sampleProjects(): ProjectView[] {
         changeOrderCost: d.subcontractorId === "dss" ? sum(signedCOs.map((c) => totals(c.lines).cost)) : 0,
         paid: 0,
       })),
-      changeOrders: p.changeOrders.map((c) => ({ title: c.title, price: totals(c.lines).price, cost: totals(c.lines).cost, signed: c.signed })),
+      changeOrders: p.changeOrders.map((c) => ({ title: c.title, price: totals(c.lines).price, cost: totals(c.lines).cost, signed: c.signed,
+        status: (c.signed ? "client_signed" : "draft") as CoStatus, internal: false, flagged: false })),
     };
   });
 }
@@ -88,7 +101,9 @@ export async function loadMe(): Promise<Me | null> {
   const { data: rows } = await supabase.from("memberships").select("role, company:companies(slug)").eq("profile_id", auth.user.id);
   const list = (rows ?? []) as Row[];
   const companies = [...new Set(list.map((r) => r.company?.slug as CompanySlug).filter(Boolean))];
+  const { data: settings } = await supabase.from("commission_settings").select("co_tiers").eq("profile_id", auth.user.id).maybeSingle();
   return {
+    coTiers: (settings?.co_tiers as CommissionTier[] | undefined) ?? undefined,
     name: profile?.full_name ?? auth.user.email ?? "",
     roles: [...new Set(list.map((r) => r.role as string))],
     companies: companies.length ? companies : ["fivestar"],
@@ -106,7 +121,7 @@ export async function loadProjects(): Promise<ProjectView[]> {
       pm:profiles!projects_pm_id_fkey(full_name),
       quotes(kind, status, quote_lines(*)),
       client_payments(amount),
-      change_orders(title, number, type, status, change_order_lines(quantity, unit_cost, unit_price, subcontractor_id)),
+      change_orders(title, number, type, status, owner_flagged, change_order_lines(quantity, unit_cost, unit_price, subcontractor_id)),
       sub_contracts(status, subcontractor:subcontractors(id, company_name),
         sub_contract_lines(id, description, quantity, unit, unit_cost),
         sub_milestones(name, amount))`)
@@ -147,6 +162,9 @@ export async function loadProjects(): Promise<ProjectView[]> {
         price: co.type === "internal" ? 0 : sum(coLines(co).map(linePrice)),
         cost: sum(coLines(co).map(lineCost)),
         signed: co.status === "client_signed",
+        status: co.status as CoStatus,
+        internal: co.type === "internal",
+        flagged: !!co.owner_flagged,
       })),
     };
   });
@@ -156,6 +174,51 @@ export async function loadPriceBook(): Promise<PriceBookItem[]> {
   const { data, error } = await supabase.from("price_book_items").select("id, name, unit, unit_cost, unit_price, trade").eq("active", true).order("name");
   if (error) throw new Error(error.message);
   return (data ?? []).map((r: Row) => ({ id: r.id, name: r.name, unit: r.unit, unitCost: Number(r.unit_cost), unitPrice: Number(r.unit_price), trade: r.trade ?? "" }));
+}
+
+export async function loadSubcontractors(): Promise<SubOption[]> {
+  const { data, error } = await supabase.from("subcontractors").select("id, company_name, trades").eq("active", true).order("company_name");
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((r: Row) => ({ id: r.id, name: r.company_name, trades: r.trades ?? [] }));
+}
+
+export interface NewChangeOrder {
+  projectId: string;
+  title: string;
+  reason: string;
+  type: "client_billed" | "internal";
+  origin: "client" | "sub" | "pm";
+  approve: boolean;
+  ownerFlagged: boolean;
+  lines: { priceBookItemId?: string; description: string; quantity: number; unit: string; unitCost: number; unitPrice: number; subcontractorId?: string }[];
+}
+
+/** Saves a change order (and its lines) under the project. PMs approve their own change orders. */
+export async function saveChangeOrder(co: NewChangeOrder): Promise<number> {
+  const { data: auth } = await supabase.auth.getUser();
+  if (!auth.user) throw new Error("Not signed in");
+  const { data: last, error: e1 } = await supabase.from("change_orders").select("number")
+    .eq("project_id", co.projectId).order("number", { ascending: false }).limit(1);
+  if (e1) throw new Error(e1.message);
+  const number = ((last?.[0]?.number as number | undefined) ?? 0) + 1;
+  const now = new Date().toISOString();
+  const { data: inserted, error: e2 } = await supabase.from("change_orders").insert({
+    project_id: co.projectId, number, title: co.title.trim(), reason: co.reason.trim() || null,
+    type: co.type, origin: co.origin, status: co.approve ? "approved" : "draft",
+    sold_by: auth.user.id, approved_by: co.approve ? auth.user.id : null, approved_at: co.approve ? now : null,
+    owner_flagged: co.ownerFlagged,
+  }).select("id").single();
+  if (e2) throw new Error(e2.message);
+  const { error: e3 } = await supabase.from("change_order_lines").insert(co.lines.map((l) => ({
+    change_order_id: inserted.id, price_book_item_id: l.priceBookItemId ?? null, description: l.description,
+    quantity: l.quantity, unit: l.unit, unit_cost: l.unitCost, unit_price: co.type === "internal" ? 0 : l.unitPrice,
+    subcontractor_id: l.subcontractorId ?? null,
+  })));
+  if (e3) {
+    await supabase.from("change_orders").delete().eq("id", inserted.id); // don't leave an empty change order behind
+    throw new Error(e3.message);
+  }
+  return number;
 }
 
 export { COMPANIES };
