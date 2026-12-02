@@ -153,7 +153,7 @@ function ProjectList({ projects, s, onOpen, onRefresh }:
   return (
     <View>
       <View style={s.titleRow}>
-        <Text style={s.h1}>Projects</Text>
+        <Text style={s.title}>Projects</Text>
         {onRefresh && <Pressable onPress={onRefresh}><Text style={s.link}>Refresh</Text></Pressable>}
       </View>
       {projects.length === 0 && <Text style={s.muted}>No projects here yet.</Text>}
@@ -169,7 +169,7 @@ function ProjectList({ projects, s, onOpen, onRefresh }:
             <Text style={s.muted}>Sales {p.salesperson} · PM {p.pm}</Text>
             <View style={s.divider} />
             <View style={s.titleRow}>
-              <Text style={s.money}>{formatUSD(t.price)}</Text>
+              <Text style={s.money}>{whole(t.price)}</Text>
               <Text style={s.muted}>cost {pct(t.costPct)}</Text>
             </View>
           </Pressable>
@@ -181,6 +181,7 @@ function ProjectList({ projects, s, onOpen, onRefresh }:
 
 function ProjectDetail({ project, s, onBack, onNewCO }: { project: ProjectView; s: S; onBack: () => void; onNewCO: () => void }) {
   const c = COMPANIES[project.company];
+  const [tab, setTab] = useState<"overview" | "ledger" | "subs" | "cos">("overview");
   const signedCOs = project.changeOrders.filter((co) => co.signed);
   const subName = Object.fromEntries(project.subs.map((x) => [x.id, x.name]));
   const ledger = projectLedger(
@@ -189,48 +190,84 @@ function ProjectDetail({ project, s, onBack, onNewCO }: { project: ProjectView; 
       original: x.total, approvedChangeOrders: x.changeOrderCost ? [x.changeOrderCost] : [], payments: x.paid ? [x.paid] : [],
     }])),
   );
+  const unsigned = project.subs.filter((x) => !x.signed).length;
+  const tabs: [typeof tab, string][] = [["overview", "Overview"], ["ledger", "Ledger"], ["subs", `Subs ${project.subs.length}`], ["cos", `COs ${project.changeOrders.length}`]];
 
   return (
     <View>
-      <Pressable onPress={onBack}><Text style={s.link}>‹ All projects</Text></Pressable>
-      <Text style={s.h1}>{project.client}</Text>
-      <Text style={s.muted}>{project.name} · CSLB #{c.license} · {project.status}</Text>
+      <Pressable onPress={onBack} style={s.backBtn}><Text style={s.backText}>‹</Text></Pressable>
+      <Text style={s.eyebrow}>{c.name} · #{project.id.slice(0, 6).toUpperCase()}</Text>
+      <Text style={s.title}>{project.client}</Text>
+      <Text style={s.muted}>{project.name}{project.city ? ` · ${project.city}` : ""}</Text>
 
-      <View style={s.statRow}>
-        <Stat s={s} label="Contract" value={whole(ledger.client.revised)} />
-        <Stat s={s} label="Balance due" value={whole(ledger.client.balance)} strong />
-        <Stat s={s} label="Job cost" value={project.subs.length ? pct(ledger.costPct) : "–"} />
-      </View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.tabs}>
+        {tabs.map(([key, label]) => (
+          <Pressable key={key} onPress={() => setTab(key)} style={[s.tab, tab === key && s.tabOn]}>
+            <Text style={[s.tabText, tab === key && s.tabTextOn]}>{label}</Text>
+          </Pressable>
+        ))}
+      </ScrollView>
 
-      <Text style={s.h2}>Project ledger</Text>
-      <LedgerCard s={s} name="Client" row={ledger.client} />
-      {Object.entries(ledger.subs).map(([id, r]) => <LedgerCard key={id} s={s} name={subName[id] ?? id} row={r} />)}
-      <Text style={s.muted}>Gross profit {formatUSD(ledger.grossProfit)}</Text>
-
-      <Text style={s.h2}>Sub contracts</Text>
-      {project.subs.length === 0 && <Text style={s.muted}>No subs assigned yet.</Text>}
-      {project.subs.map((sc) => (
-        <View key={sc.id} style={s.card}>
-          <View style={s.titleRow}>
-            <Text style={s.cardTitle}>{sc.name}</Text>
-            <Text style={s.money}>{formatUSD(sc.total)}</Text>
+      {tab === "overview" && (
+        <View>
+          <View style={s.hero}>
+            <Text style={s.heroLabel}>Balance due</Text>
+            <Text style={s.heroValue} numberOfLines={1} adjustsFontSizeToFit>{whole(ledger.client.balance)}</Text>
+            <Text style={s.heroSub}>of {whole(ledger.client.revised)} · paid {whole(ledger.client.paid)}</Text>
           </View>
-          {sc.lines.map((l, i) => (
-            <Text key={l.id || i} style={s.muted}>{l.description}: {l.quantity} {l.unit} × {formatUSD(l.unitCost)}</Text>
-          ))}
-          <Text style={s.muted}>Paid at {sc.milestones.map((m) => `${m.name} ${formatUSD(m.amount)}`).join(", ")}</Text>
-          <Text style={[s.badge, sc.signed ? s.good : s.warn]}>{sc.signed ? "Signed" : "Not signed: payments on hold"}</Text>
+          <View style={s.statRow}>
+            <Stat s={s} label="Gross profit" value={whole(ledger.grossProfit)} />
+            <Stat s={s} label="Job cost" value={project.subs.length ? pct(ledger.costPct) : "–"} />
+          </View>
+          <Text style={s.h2}>Details</Text>
+          <View style={s.rowWrap}>
+            <Text style={s.prop}>● {project.status}</Text>
+            <Text style={s.prop}>Sales · {project.salesperson}</Text>
+            <Text style={s.prop}>PM · {project.pm}</Text>
+            <Text style={s.prop}>CSLB #{c.license}</Text>
+          </View>
+          {unsigned > 0 && <Text style={[s.badge, s.warn]}>{unsigned} sub contract{unsigned > 1 ? "s" : ""} not signed: payments on hold</Text>}
         </View>
-      ))}
+      )}
 
-      <Text style={s.h2}>Change orders</Text>
-      {project.changeOrders.map((co) => (
-        <View key={co.title} style={[s.card, s.titleRow]}>
-          <Text style={s.body1}>{co.title}</Text>
-          <Text style={[s.badge, co.signed ? s.good : s.notice]}>{formatUSD(co.price)} · {co.signed ? "Signed" : "Pending"}</Text>
+      {tab === "ledger" && (
+        <View style={{ marginTop: 4 }}>
+          <LedgerCard s={s} name="Client" row={ledger.client} />
+          {Object.entries(ledger.subs).map(([id, r]) => <LedgerCard key={id} s={s} name={subName[id] ?? id} row={r} />)}
         </View>
-      ))}
-      <Pressable style={s.button} onPress={onNewCO}><Text style={s.buttonText}>+ New change order</Text></Pressable>
+      )}
+
+      {tab === "subs" && (
+        <View style={{ marginTop: 4 }}>
+          {project.subs.length === 0 && <Text style={s.muted}>No subs assigned yet.</Text>}
+          {project.subs.map((sc) => (
+            <View key={sc.id} style={s.card}>
+              <View style={s.titleRow}>
+                <Text style={s.cardTitle}>{sc.name}</Text>
+                <Text style={s.money}>{whole(sc.total)}</Text>
+              </View>
+              {sc.lines.map((l, i) => (
+                <Text key={l.id || i} style={s.muted}>{l.description} · {l.quantity} {l.unit} × {formatUSD(l.unitCost)}</Text>
+              ))}
+              <Text style={s.muted}>Paid at {sc.milestones.map((m) => `${m.name} ${whole(m.amount)}`).join(", ")}</Text>
+              <Text style={[s.badge, sc.signed ? s.good : s.warn]}>{sc.signed ? "Signed" : "Not signed: payments on hold"}</Text>
+            </View>
+          ))}
+        </View>
+      )}
+
+      {tab === "cos" && (
+        <View style={{ marginTop: 4 }}>
+          {project.changeOrders.length === 0 && <Text style={s.muted}>No change orders yet.</Text>}
+          {project.changeOrders.map((co) => (
+            <View key={co.title} style={[s.card, s.titleRow]}>
+              <Text style={s.body1}>{co.title}</Text>
+              <Text style={[s.badge, { marginTop: 0 }, co.signed ? s.good : s.notice]}>{whole(co.price)} · {co.signed ? "Signed" : "Pending"}</Text>
+            </View>
+          ))}
+          <Pressable style={s.button} onPress={onNewCO}><Text style={s.buttonText}>+ New change order</Text></Pressable>
+        </View>
+      )}
     </View>
   );
 }
@@ -371,16 +408,31 @@ function makeStyles(t: Theme) {
     body1: { color: t.text, fontSize: 15, marginVertical: 2, flexShrink: 1 },
     muted: { color: t.textMuted, marginVertical: 2 },
     link: { color: t.primary, fontWeight: "700", marginBottom: 8 },
-    card: { backgroundColor: t.surface, borderRadius: 14, padding: 16, marginBottom: 10, borderWidth: 1, borderColor: t.border },
+    card: { backgroundColor: t.surface, borderRadius: 20, padding: 18, marginBottom: 12, borderWidth: 1, borderColor: t.border },
+    title: { fontSize: 32, fontWeight: "800", color: t.text, letterSpacing: -0.8, marginBottom: 2 },
+    eyebrow: { fontSize: 13, color: t.textMuted, fontWeight: "600", marginTop: 4 },
+    backBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: t.surface, borderWidth: 1, borderColor: t.border,
+      alignItems: "center", justifyContent: "center", marginBottom: 12 },
+    backText: { fontSize: 26, color: t.text, marginTop: -3 },
+    tabs: { gap: 6, paddingVertical: 14 },
+    tab: { paddingHorizontal: 16, paddingVertical: 9, borderRadius: 999 },
+    tabOn: { backgroundColor: t.surface, borderWidth: 1, borderColor: t.border },
+    tabText: { color: t.textMuted, fontWeight: "600", fontSize: 15 },
+    tabTextOn: { color: t.text },
+    hero: { backgroundColor: t.primary, borderRadius: 24, padding: 22, marginBottom: 10 },
+    heroLabel: { color: t.onPrimary, opacity: 0.85, fontWeight: "600", fontSize: 14 },
+    heroValue: { color: t.onPrimary, fontWeight: "800", fontSize: 44, letterSpacing: -1.2, marginTop: 4 },
+    heroSub: { color: t.onPrimary, opacity: 0.85, marginTop: 2 },
+    prop: { backgroundColor: t.surfaceAlt, color: t.text, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, overflow: "hidden", fontSize: 14 },
     cardTitle: { fontSize: 17, fontWeight: "700", color: t.text, marginBottom: 2, flexShrink: 1 },
-    money: { fontSize: 17, fontWeight: "700", color: t.text },
+    money: { fontSize: 20, fontWeight: "800", color: t.text, letterSpacing: -0.4 },
     divider: { height: 1, backgroundColor: t.border, marginVertical: 10 },
     statusPill: { backgroundColor: t.primarySoft, color: t.dark ? t.primary : t.text, fontSize: 12, fontWeight: "700",
       paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, overflow: "hidden" },
     statRow: { flexDirection: "row", gap: 10, marginVertical: 12 },
-    stat: { flex: 1, backgroundColor: t.surface, borderRadius: 12, padding: 12, borderWidth: 1, borderColor: t.border },
+    stat: { flex: 1, backgroundColor: t.surface, borderRadius: 20, padding: 16, borderWidth: 1, borderColor: t.border },
     statLabel: { fontSize: 12, color: t.textMuted },
-    statValue: { fontSize: 17, fontWeight: "700", color: t.text, marginTop: 2 },
+    statValue: { fontSize: 24, fontWeight: "800", color: t.text, marginTop: 4, letterSpacing: -0.5 },
     statStrong: { color: t.dark ? t.primary : t.text, fontWeight: "800" },
     ledgerGrid: { flexDirection: "row", flexWrap: "wrap", marginTop: 6 },
     ledgerCell: { width: "33.33%", minWidth: 110, paddingVertical: 5 },
@@ -396,10 +448,10 @@ function makeStyles(t: Theme) {
     chipOn: { backgroundColor: t.primary },
     chipText: { color: t.text },
     chipTextOn: { color: t.onPrimary, fontWeight: "700" },
-    input: { flex: 1, minWidth: 0, backgroundColor: t.surface, color: t.text, borderWidth: 1, borderColor: t.border, borderRadius: 10, padding: 12 },
-    button: { backgroundColor: t.primary, paddingHorizontal: 18, paddingVertical: 12, borderRadius: 10, marginTop: 8, alignSelf: "flex-start" },
+    input: { flex: 1, minWidth: 0, backgroundColor: t.surface, color: t.text, borderWidth: 1, borderColor: t.border, borderRadius: 14, padding: 14, fontSize: 16 },
+    button: { backgroundColor: t.primary, paddingHorizontal: 22, paddingVertical: 14, borderRadius: 999, marginTop: 10, alignSelf: "flex-start" },
     buttonText: { color: t.onPrimary, fontWeight: "700" },
-    buttonGhost: { backgroundColor: "transparent", borderWidth: 1, borderColor: t.primary },
+    buttonGhost: { backgroundColor: "transparent", borderWidth: 1.5, borderColor: t.primary },
     buttonGhostText: { color: t.primary, fontWeight: "700" },
   });
 }

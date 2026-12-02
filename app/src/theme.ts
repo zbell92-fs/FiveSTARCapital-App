@@ -24,14 +24,14 @@ export interface Theme {
 
 const base = {
   light: {
-    bg: "#f4f5f3", surface: "#ffffff", surfaceAlt: "#eceeea", border: "#dfe3dd",
-    text: "#1b211d", textMuted: "#5d6660",
+    bg: "#f3f4f6", surface: "#ffffff", surfaceAlt: "#eceef1", border: "#e3e5e8",
+    text: "#141414", textMuted: "#5f646b",
     good: { bg: "#e2f2e6", fg: "#1c6630" }, warn: { bg: "#fbe9e7", fg: "#a3261a" },
     info: { bg: "#e6eefa", fg: "#1d4d8a" }, notice: { bg: "#fff3d4", fg: "#7a5900" },
   },
   dark: {
-    bg: "#0e1210", surface: "#171d19", surfaceAlt: "#212923", border: "#2c352f",
-    text: "#e7ebe8", textMuted: "#9ba59f",
+    bg: "#121212", surface: "#1e1e1e", surfaceAlt: "#2a2a2a", border: "#333333",
+    text: "#ececec", textMuted: "#a0a0a0",
     good: { bg: "#17321f", fg: "#8ed6a3" }, warn: { bg: "#3a1a17", fg: "#f2a59b" },
     info: { bg: "#172338", fg: "#9cc0f2" }, notice: { bg: "#3a2e10", fg: "#f0cf7c" },
   },
@@ -40,7 +40,7 @@ const base = {
 const brand: Record<CompanySlug, { light: Partial<Theme>; dark: Partial<Theme> }> = {
   fivestar: {
     light: { primary: "#225238", onPrimary: "#ffffff", primarySoft: "#e3efe7", header: "#225238", onHeader: "#ffffff" },
-    dark: { primary: "#6dbd8c", onPrimary: "#0b1a11", primarySoft: "#18301f", header: "#14301f", onHeader: "#e7ebe8" },
+    dark: { primary: "#6dbd8c", onPrimary: "#0b1a11", primarySoft: "#1d2e23", header: "#173826", onHeader: "#ececec" },
   },
   capital: {
     // Gold is light, so it carries dark text for readable contrast.
