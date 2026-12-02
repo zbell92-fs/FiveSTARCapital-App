@@ -17,6 +17,9 @@ export interface SubView {
 export type CoStatus = "draft" | "approved" | "sent" | "client_signed" | "void";
 
 export interface ChangeOrderView {
+  id: string;
+  number: number;
+  reviewed: boolean;
   title: string;
   price: number;
   cost: number;
@@ -41,6 +44,9 @@ export interface ProjectView {
   status: string;
   salesperson: string;
   pm: string;
+  salespersonId?: string;
+  pmId?: string;
+  rawStatus: string;
   lines: PricedLine[];
   payments: number[];
   subs: SubView[];
@@ -48,6 +54,7 @@ export interface ProjectView {
 }
 
 export interface Me {
+  id: string;
   name: string;
   roles: string[];
   companies: CompanySlug[]; // companies this person works in
@@ -67,7 +74,7 @@ export function sampleProjects(): ProjectView[] {
     const signedCOs = p.changeOrders.filter((c) => c.signed);
     return {
       id: p.id, company: p.company, client: p.client, name: p.name, city: p.city, status: p.status,
-      salesperson: p.salesperson, pm: p.pm, lines: p.lines,
+      salesperson: p.salesperson, pm: p.pm, rawStatus: "in_progress", lines: p.lines,
       payments: p.milestones.filter((m) => m.paid).map((m) => m.amount),
       subs: drafts.map((d) => ({
         id: d.subcontractorId, name: SUBS[d.subcontractorId]?.name ?? d.subcontractorId,
@@ -76,7 +83,7 @@ export function sampleProjects(): ProjectView[] {
         changeOrderCost: d.subcontractorId === "dss" ? sum(signedCOs.map((c) => totals(c.lines).cost)) : 0,
         paid: 0,
       })),
-      changeOrders: p.changeOrders.map((c) => ({ title: c.title, price: totals(c.lines).price, cost: totals(c.lines).cost, signed: c.signed,
+      changeOrders: p.changeOrders.map((c, i) => ({ id: `${p.id}-co${i}`, number: i + 1, reviewed: true, title: c.title, price: totals(c.lines).price, cost: totals(c.lines).cost, signed: c.signed,
         status: (c.signed ? "client_signed" : "draft") as CoStatus, internal: false, flagged: false })),
     };
   });
@@ -103,6 +110,7 @@ export async function loadMe(): Promise<Me | null> {
   const companies = [...new Set(list.map((r) => r.company?.slug as CompanySlug).filter(Boolean))];
   const { data: settings } = await supabase.from("commission_settings").select("co_tiers").eq("profile_id", auth.user.id).maybeSingle();
   return {
+    id: auth.user.id,
     coTiers: (settings?.co_tiers as CommissionTier[] | undefined) ?? undefined,
     name: profile?.full_name ?? auth.user.email ?? "",
     roles: [...new Set(list.map((r) => r.role as string))],
@@ -113,7 +121,7 @@ export async function loadMe(): Promise<Me | null> {
 export async function loadProjects(): Promise<ProjectView[]> {
   const { data, error } = await supabase
     .from("projects")
-    .select(`id, name, status,
+    .select(`id, name, status, salesperson_id, pm_id,
       company:companies(slug),
       client:clients(name),
       property:properties(city),
@@ -121,7 +129,7 @@ export async function loadProjects(): Promise<ProjectView[]> {
       pm:profiles!projects_pm_id_fkey(full_name),
       quotes(kind, status, quote_lines(*)),
       client_payments(amount),
-      change_orders(title, number, type, status, owner_flagged, change_order_lines(quantity, unit_cost, unit_price, subcontractor_id)),
+      change_orders(id, title, number, type, status, owner_flagged, owner_reviewed_at, change_order_lines(quantity, unit_cost, unit_price, subcontractor_id)),
       sub_contracts(status, subcontractor:subcontractors(id, company_name),
         sub_contract_lines(id, description, quantity, unit, unit_cost),
         sub_milestones(name, amount))`)
@@ -142,6 +150,9 @@ export async function loadProjects(): Promise<ProjectView[]> {
       status: STATUS_LABEL[p.status] ?? p.status,
       salesperson: p.salesperson?.full_name ?? "Unassigned",
       pm: p.pm?.full_name ?? "Unassigned",
+      salespersonId: p.salesperson_id ?? undefined,
+      pmId: p.pm_id ?? undefined,
+      rawStatus: p.status,
       lines,
       payments: (p.client_payments ?? []).map((x: Row) => Number(x.amount)),
       subs: (p.sub_contracts ?? []).map((sc: Row) => {
@@ -158,6 +169,9 @@ export async function loadProjects(): Promise<ProjectView[]> {
         };
       }),
       changeOrders: cos.map((co) => ({
+        id: co.id,
+        number: co.number,
+        reviewed: !!co.owner_reviewed_at,
         title: `CO ${co.number}: ${co.title}`,
         price: co.type === "internal" ? 0 : sum(coLines(co).map(linePrice)),
         cost: sum(coLines(co).map(lineCost)),
@@ -219,6 +233,61 @@ export async function saveChangeOrder(co: NewChangeOrder): Promise<number> {
     throw new Error(e3.message);
   }
   return number;
+}
+
+// ------------------------------------------------------------------ tasks & people
+
+export interface TaskView {
+  id: string;
+  title: string;
+  notes?: string;
+  dueDate?: string; // YYYY-MM-DD
+  status: "open" | "done";
+  source: string;
+  projectId?: string;
+  assigneeId: string;
+  assignee: string;
+  createdBy?: string;
+}
+
+export interface Person { id: string; name: string }
+
+export async function loadTasks(): Promise<TaskView[]> {
+  const { data, error } = await supabase.from("tasks")
+    .select("id, title, notes, due_date, status, source, project_id, assignee_id, created_by, assignee:profiles!tasks_assignee_id_fkey(full_name)")
+    .order("status").order("due_date", { ascending: true, nullsFirst: false }).limit(300);
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((t: Row) => ({
+    id: t.id, title: t.title, notes: t.notes ?? undefined, dueDate: t.due_date ?? undefined, status: t.status,
+    source: t.source, projectId: t.project_id ?? undefined, assigneeId: t.assignee_id, assignee: t.assignee?.full_name ?? "",
+    createdBy: t.created_by ?? undefined,
+  }));
+}
+
+export async function loadPeople(): Promise<Person[]> {
+  const { data, error } = await supabase.from("profiles").select("id, full_name").eq("active", true).order("full_name");
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((r: Row) => ({ id: r.id, name: r.full_name }));
+}
+
+export async function addTask(t: { title: string; assigneeId: string; dueDate?: string; projectId?: string; companyId?: string }) {
+  const { data: auth } = await supabase.auth.getUser();
+  if (!auth.user) throw new Error("Not signed in");
+  const { error } = await supabase.from("tasks").insert({
+    title: t.title.trim(), assignee_id: t.assigneeId, created_by: auth.user.id,
+    due_date: t.dueDate || null, project_id: t.projectId ?? null,
+  });
+  if (error) throw new Error(error.message);
+}
+
+export async function setTaskDone(id: string, done: boolean) {
+  const { error } = await supabase.from("tasks").update({ status: done ? "done" : "open", done_at: done ? new Date().toISOString() : null }).eq("id", id);
+  if (error) throw new Error(error.message);
+}
+
+export async function markChangeOrderReviewed(id: string) {
+  const { error } = await supabase.from("change_orders").update({ owner_reviewed_at: new Date().toISOString() }).eq("id", id);
+  if (error) throw new Error(error.message);
 }
 
 export { COMPANIES };

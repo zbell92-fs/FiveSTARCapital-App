@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, Pressable, SafeAreaView, ScrollView, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
@@ -14,13 +14,15 @@ import {
   type PricedLine,
 } from "@fsc/core";
 import { COMPANIES, type CompanySlug, type PriceBookItem } from "./src/sampleData";
-import { CO_STATUS_LABEL, loadMe, loadPriceBook, loadProjects, loadSubcontractors, samplePriceBook, sampleProjects, saveChangeOrder,
-  type Me, type ProjectView, type SubOption } from "./src/data";
+import { addTask, CO_STATUS_LABEL, loadMe, loadPeople, loadPriceBook, loadProjects, loadSubcontractors, loadTasks, markChangeOrderReviewed,
+  samplePriceBook, sampleProjects, saveChangeOrder, setTaskDone, type Me, type Person, type ProjectView, type SubOption, type TaskView } from "./src/data";
+import { Home } from "./src/Home";
 import { supabase } from "./src/supabase";
 import { SignIn } from "./src/SignIn";
-import { makeTheme, ThemeContext, useTheme, type Theme } from "./src/theme";
+import { makeTheme, ThemeContext, useTheme } from "./src/theme";
+import { makeStyles, type S } from "./src/styles";
 
-type Screen = { name: "projects" } | { name: "project"; id: string } | { name: "changeOrder"; id: string };
+type Screen = { name: "home" } | { name: "projects" } | { name: "project"; id: string } | { name: "changeOrder"; id: string };
 type Mode = "loading" | "signedOut" | "live" | "sample";
 
 const pct = (v: number | null) => (v === null ? "–" : `${(v * 100).toFixed(1)}%`);
@@ -42,10 +44,12 @@ export default function App() {
   const [priceBook, setPriceBook] = useState<PriceBookItem[]>([]);
   const [subOptions, setSubOptions] = useState<SubOption[]>([]);
   const [toast, setToast] = useState<string | null>(null);
+  const [tasks, setTasks] = useState<TaskView[]>([]);
+  const [people, setPeople] = useState<Person[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [company, setCompany] = useState<CompanySlug>("fivestar");
   const [dark, setDark] = useState(false);
-  const [screen, setScreen] = useState<Screen>({ name: "projects" });
+  const [screen, setScreen] = useState<Screen>({ name: "home" });
 
   const { width } = useWindowDimensions();
   const wide = width >= 1000; // desktop layout
@@ -64,10 +68,12 @@ export default function App() {
       const who = await loadMe();
       if (!who) { setMode("signedOut"); return; }
       setMe(who);
-      const [p, pb, so] = await Promise.all([loadProjects(), loadPriceBook(), loadSubcontractors()]);
+      const [p, pb, so, tk, pe] = await Promise.all([loadProjects(), loadPriceBook(), loadSubcontractors(), loadTasks(), loadPeople()]);
       setProjects(p);
       setPriceBook(pb);
       setSubOptions(so);
+      setTasks(tk);
+      setPeople(pe);
       setMode("live");
     } catch (e: any) {
       setError(e?.message ?? String(e));
@@ -88,6 +94,11 @@ export default function App() {
     setProjects(sampleProjects());
     setPriceBook(samplePriceBook());
     setSubOptions([{ id: "wcp", name: "West Coast Pavingstone", trades: ["concrete", "pavers"] }, { id: "dss", name: "DSS Landscape", trades: ["sod", "lighting", "planting"] }]);
+    setTasks([
+      { id: "t1", title: "Set job walk date with SAMPLE Bob Client", dueDate: new Date().toISOString().slice(0, 10), status: "open", source: "manual", assigneeId: "", assignee: "You" },
+      { id: "t2", title: "Follow up: DSS Landscape hasn't signed", dueDate: "2026-11-28", status: "open", source: "sub_unsigned", projectId: "p1", assigneeId: "", assignee: "You" },
+    ]);
+    setPeople([]);
     setMe(null);
     setMode("sample");
   };
@@ -98,13 +109,20 @@ export default function App() {
   if (mode === "signedOut") return <SignIn onPreview={startSample} />;
 
   const project = "id" in screen ? projects.find((p) => p.id === screen.id) : undefined;
-  const switchCompany = (c: CompanySlug) => { setCompany(c); setScreen({ name: "projects" }); setToast(null); };
+  const switchCompany = (c: CompanySlug) => { setCompany(c); setScreen(screen.name === "home" ? { name: "home" } : { name: "projects" }); setToast(null); };
 
   const signOut = () => (mode === "sample" ? setMode("signedOut") : supabase.auth.signOut());
   const content = (
     <>
       {error && <Text style={[s.badge, s.warn]}>Couldn't load data: {error}</Text>}
       {toast && <Pressable onPress={() => setToast(null)}><Text style={[s.badge, s.good, { marginBottom: 12 }]}>✓ {toast}</Text></Pressable>}
+      {screen.name === "home" && (
+        <Home s={s} wide={wide} me={me} projects={projects.filter((p) => p.company === company)} tasks={tasks} people={people}
+          canEdit={mode === "live"} onOpenProject={(id) => setScreen({ name: "project", id })}
+          onAddTask={async (t) => { await addTask(t); setTasks(await loadTasks()); }}
+          onToggleTask={async (id, done) => { setTasks(tasks.map((x) => (x.id === id ? { ...x, status: done ? "done" : "open" } : x))); await setTaskDone(id, done); setTasks(await loadTasks()); }}
+          onReviewCO={async (id) => { await markChangeOrderReviewed(id); await loadLive(); setToast("Change order marked reviewed"); }} />
+      )}
       {screen.name === "projects" && (wide
         ? <ProjectTable projects={projects.filter((p) => p.company === company)} s={s}
             onOpen={(id) => setScreen({ name: "project", id })} onRefresh={mode === "live" ? loadLive : undefined} />
@@ -127,8 +145,10 @@ export default function App() {
     <View style={s.sampleBanner}><Text style={s.sampleText}>Preview with SAMPLE data. Sign in to see the live database.</Text></View>
   );
 
+  const isActive = (label: string) => (label === "Home" ? screen.name === "home" : label === "Projects" ? screen.name !== "home" : false);
+
   if (wide) {
-    const nav: [string, boolean][] = [["Projects", true], ["Leads", false], ["Change orders", false], ["Payouts", false],
+    const nav: [string, boolean][] = [["Home", true], ["Projects", true], ["Leads", false], ["Change orders", false], ["Payouts", false],
       ["Subcontractors", false], ["Price book", false], ["Reports", false]];
     return (
       <ThemeContext.Provider value={theme}>
@@ -149,9 +169,9 @@ export default function App() {
               )}
             </View>
             {nav.map(([label, live]) => (
-              <Pressable key={label} disabled={!live} onPress={() => setScreen({ name: "projects" })}
-                style={[s.navRow, live && s.navRowOn]}>
-                <Text style={[s.navText, live && s.navTextOn, !live && { opacity: 0.55 }]}>{label}</Text>
+              <Pressable key={label} disabled={!live} onPress={() => setScreen(label === "Home" ? { name: "home" } : { name: "projects" })}
+                style={[s.navRow, isActive(label) && s.navRowOn]}>
+                <Text style={[s.navText, isActive(label) && s.navTextOn, !live && { opacity: 0.55 }]}>{label}</Text>
                 {!live && <Text style={s.soon}>soon</Text>}
               </Pressable>
             ))}
@@ -210,13 +230,20 @@ export default function App() {
         <View style={s.page}>
           {sampleBanner}
           <ScrollView contentContainerStyle={s.body}>{content}</ScrollView>
+          <View style={s.bottomNav}>
+            {(["Home", "Projects"] as const).map((label) => (
+              <Pressable key={label} onPress={() => setScreen(label === "Home" ? { name: "home" } : { name: "projects" })}
+                style={[s.bottomNavBtn, isActive(label) && s.bottomNavBtnOn]}>
+                <Text style={[s.bottomNavText, isActive(label) && s.bottomNavTextOn]}>{label}</Text>
+              </Pressable>
+            ))}
+          </View>
         </View>
       </SafeAreaView>
     </ThemeContext.Provider>
   );
 }
 
-type S = ReturnType<typeof makeStyles>;
 
 function ProjectList({ projects, s, onOpen, onRefresh }:
   { projects: ProjectView[]; s: S; onOpen: (id: string) => void; onRefresh?: () => void }) {
@@ -639,109 +666,3 @@ function LedgerCard({ s, name, row }: { s: S; name: string; row: LedgerRowData }
   );
 }
 
-function makeStyles(t: Theme) {
-  return StyleSheet.create({
-    root: { flex: 1 },
-    center: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: t.bg },
-    header: { backgroundColor: t.header, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 16, gap: 12 },
-    headerTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-    headerActions: { flexDirection: "row", gap: 8 },
-    companyName: { color: t.onHeader, fontSize: 20, fontWeight: "800", letterSpacing: 0.2 },
-    headerSub: { color: t.onHeader, opacity: 0.75, fontSize: 13, marginTop: 2 },
-    iconBtn: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: "rgba(127,127,127,0.18)" },
-    iconBtnText: { color: t.onHeader, fontWeight: "600", fontSize: 14 },
-    segment: { flexDirection: "row", backgroundColor: "rgba(0,0,0,0.18)", borderRadius: 10, padding: 3, alignSelf: "flex-start" },
-    segmentBtn: { paddingHorizontal: 18, paddingVertical: 7, borderRadius: 8 },
-    segmentBtnOn: { backgroundColor: t.surface },
-    segmentText: { color: t.onHeader, fontWeight: "600", opacity: 0.85 },
-    segmentTextOn: { color: t.text, opacity: 1 },
-    page: { flex: 1, backgroundColor: t.bg },
-    sampleBanner: { backgroundColor: t.notice.bg, padding: 8 },
-    sampleText: { color: t.notice.fg, fontSize: 12, textAlign: "center" },
-    body: { padding: 16, paddingBottom: 48, maxWidth: 900, width: "100%", alignSelf: "center" },
-    titleRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
-    h1: { fontSize: 24, fontWeight: "800", color: t.text, marginBottom: 4 },
-    h2: { fontSize: 13, fontWeight: "700", color: t.textMuted, marginTop: 24, marginBottom: 8, textTransform: "uppercase", letterSpacing: 0.8 },
-    body1: { color: t.text, fontSize: 15, marginVertical: 2, flexShrink: 1 },
-    muted: { color: t.textMuted, marginVertical: 2 },
-    link: { color: t.primary, fontWeight: "700", marginBottom: 8 },
-    desk: { flex: 1, flexDirection: "row", backgroundColor: t.bg },
-    sidebar: { width: 248, padding: 12, gap: 2 },
-    brandBlock: { backgroundColor: t.header, borderRadius: 18, padding: 16, marginBottom: 14 },
-    brandName: { color: t.onHeader, fontSize: 17, fontWeight: "800", letterSpacing: -0.2 },
-    brandSub: { color: t.onHeader, opacity: 0.75, fontSize: 12, marginTop: 2 },
-    navRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 12, paddingVertical: 9, borderRadius: 10 },
-    navRowOn: { backgroundColor: t.surface, borderWidth: 1, borderColor: t.border },
-    navText: { color: t.textMuted, fontSize: 14, fontWeight: "500" },
-    navTextOn: { color: t.text, fontSize: 14, fontWeight: "700" },
-    soon: { fontSize: 10, color: t.textMuted, borderWidth: 1, borderColor: t.border, borderRadius: 999, paddingHorizontal: 6, paddingVertical: 1 },
-    userRow: { flexDirection: "row", alignItems: "center", gap: 10, padding: 10, marginTop: 6, borderTopWidth: 1, borderTopColor: t.border },
-    avatar: { width: 34, height: 34, borderRadius: 17, backgroundColor: t.primary, alignItems: "center", justifyContent: "center" },
-    avatarText: { color: t.onPrimary, fontWeight: "800" },
-    deskMain: { flex: 1, paddingVertical: 8, paddingRight: 8 },
-    deskPanel: { flex: 1, backgroundColor: t.surface, borderRadius: 18, borderWidth: 1, borderColor: t.border, overflow: "hidden" },
-    deskBody: { paddingHorizontal: 40, paddingVertical: 32, maxWidth: 1280, width: "100%", alignSelf: "center" },
-    table: { borderWidth: 1, borderColor: t.border, borderRadius: 16, overflow: "hidden" },
-    thRow: { backgroundColor: t.bg },
-    tr: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: t.border },
-    trHover: { backgroundColor: t.primarySoft },
-    th: { fontSize: 12, fontWeight: "700", color: t.textMuted, textTransform: "uppercase", letterSpacing: 0.6 },
-    td: { fontSize: 14, color: t.text },
-    tdStrong: { fontSize: 14, color: t.text, fontWeight: "700" },
-    tdMuted: { fontSize: 13, color: t.textMuted, marginTop: 2 },
-    search: { width: 280, backgroundColor: t.bg, color: t.text, borderWidth: 1, borderColor: t.border, borderRadius: 999, paddingHorizontal: 16, paddingVertical: 10, fontSize: 14 },
-    crumb: { color: t.textMuted, fontWeight: "600", fontSize: 14 },
-    hairline: { height: 1, backgroundColor: t.border, marginVertical: 20 },
-    twoCol: { flexDirection: "row", gap: 32, alignItems: "flex-start" },
-    rail: { width: 260, gap: 0 },
-    railItem: { paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: t.border },
-    railValue: { fontSize: 15, color: t.text, fontWeight: "600", marginTop: 3 },
-    gridTwo: { flexDirection: "row", flexWrap: "wrap", gap: 12, marginTop: 4 },
-    gridItem: { flexBasis: "48%", flexGrow: 1, minWidth: 280 },
-    card: { backgroundColor: t.surface, borderRadius: 20, padding: 18, marginBottom: 12, borderWidth: 1, borderColor: t.border },
-    title: { fontSize: 32, fontWeight: "800", color: t.text, letterSpacing: -0.8, marginBottom: 2 },
-    eyebrow: { fontSize: 13, color: t.textMuted, fontWeight: "600", marginTop: 4 },
-    backBtn: { width: 40, height: 40, borderRadius: 20, backgroundColor: t.surface, borderWidth: 1, borderColor: t.border,
-      alignItems: "center", justifyContent: "center", marginBottom: 12 },
-    backText: { fontSize: 26, color: t.text, marginTop: -3 },
-    tabs: { gap: 6, paddingVertical: 14 },
-    tab: { paddingHorizontal: 16, paddingVertical: 9, borderRadius: 999 },
-    tabOn: { backgroundColor: t.surface, borderWidth: 1, borderColor: t.border },
-    tabText: { color: t.textMuted, fontWeight: "600", fontSize: 15 },
-    tabTextOn: { color: t.text },
-    hero: { backgroundColor: t.primary, borderRadius: 24, padding: 22, marginBottom: 10 },
-    heroLabel: { color: t.onPrimary, opacity: 0.85, fontWeight: "600", fontSize: 14 },
-    heroValue: { color: t.onPrimary, fontWeight: "800", fontSize: 44, letterSpacing: -1.2, marginTop: 4 },
-    heroSub: { color: t.onPrimary, opacity: 0.85, marginTop: 2 },
-    prop: { backgroundColor: t.surfaceAlt, color: t.text, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, overflow: "hidden", fontSize: 14 },
-    cardTitle: { fontSize: 17, fontWeight: "700", color: t.text, marginBottom: 2, flexShrink: 1 },
-    money: { fontSize: 20, fontWeight: "800", color: t.text, letterSpacing: -0.4 },
-    divider: { height: 1, backgroundColor: t.border, marginVertical: 10 },
-    statusPill: { backgroundColor: t.primarySoft, color: t.dark ? t.primary : t.text, fontSize: 12, fontWeight: "700",
-      paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, overflow: "hidden" },
-    statRow: { flexDirection: "row", gap: 10, marginVertical: 12 },
-    stat: { flex: 1, backgroundColor: t.surface, borderRadius: 20, padding: 16, borderWidth: 1, borderColor: t.border },
-    statLabel: { fontSize: 12, color: t.textMuted },
-    statValue: { fontSize: 24, fontWeight: "800", color: t.text, marginTop: 4, letterSpacing: -0.5 },
-    statStrong: { color: t.dark ? t.primary : t.text, fontWeight: "800" },
-    ledgerGrid: { flexDirection: "row", flexWrap: "wrap", marginTop: 6 },
-    ledgerCell: { width: "33.33%", minWidth: 110, paddingVertical: 5 },
-    ledgerValue: { fontSize: 15, color: t.text },
-    badge: { marginTop: 8, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999, alignSelf: "flex-start", overflow: "hidden", fontSize: 13, fontWeight: "600" },
-    good: { backgroundColor: t.good.bg, color: t.good.fg },
-    warn: { backgroundColor: t.warn.bg, color: t.warn.fg },
-    info: { backgroundColor: t.info.bg, color: t.info.fg },
-    notice: { backgroundColor: t.notice.bg, color: t.notice.fg },
-    row: { flexDirection: "row", gap: 8, marginVertical: 6 },
-    rowWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-    chip: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, backgroundColor: t.surfaceAlt },
-    chipOn: { backgroundColor: t.primary },
-    chipText: { color: t.text },
-    chipTextOn: { color: t.onPrimary, fontWeight: "700" },
-    input: { flex: 1, minWidth: 0, backgroundColor: t.surface, color: t.text, borderWidth: 1, borderColor: t.border, borderRadius: 14, padding: 14, fontSize: 16 },
-    button: { backgroundColor: t.primary, paddingHorizontal: 22, paddingVertical: 14, borderRadius: 999, marginTop: 10, alignSelf: "flex-start" },
-    buttonText: { color: t.onPrimary, fontWeight: "700" },
-    buttonGhost: { backgroundColor: "transparent", borderWidth: 1.5, borderColor: t.primary },
-    buttonGhostText: { color: t.primary, fontWeight: "700" },
-  });
-}

@@ -156,3 +156,26 @@ do $$ begin
     'approved CO should increase the sub ledger';
 end $$;
 \echo 'CHANGE ORDER CHECKS PASSED'
+
+-- 13. Tasks: flagged change orders create review tasks for admins; people only see their own tasks.
+do $$ begin
+  assert (select count(*) from tasks where source = 'co_flagged') = 2,   -- CO 2 above was flagged; 2 admins
+    format('expected 2 review tasks, got %s', (select count(*) from tasks where source = 'co_flagged'));
+end $$;
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000006'; -- Zachary assigns Bailey a task
+insert into tasks (title, assignee_id, created_by, due_date) values
+  ('Call client about plant list', '22222222-0000-0000-0000-000000000004', '22222222-0000-0000-0000-000000000006', current_date);
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000003'; -- Andalina sees none of these
+do $$ begin assert (select count(*) from tasks) = 0, 'receptionist should not see others'' tasks'; end $$;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000004'; -- Bailey sees hers and can tick it off
+do $$ begin assert (select count(*) from tasks) = 1, 'assignee should see their task'; end $$;
+update tasks set status = 'done', done_at = now() where title = 'Call client about plant list';
+do $$ begin assert (select status from tasks where title = 'Call client about plant list') = 'done', 'assignee could not complete task'; end $$;
+reset role;
+-- Reviewing the flagged change order closes its review tasks.
+update change_orders set owner_reviewed_at = now() where id = 'eeeeeeee-0000-0000-0000-000000000002';
+do $$ begin
+  assert (select count(*) from tasks where source = 'co_flagged' and status = 'open') = 0, 'review tasks should close';
+end $$;
+\echo 'TASK CHECKS PASSED'
