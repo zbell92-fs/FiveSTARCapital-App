@@ -1,0 +1,84 @@
+// Management data: price book, subcontractors, team (people, roles, commission settings).
+import { supabase } from "./supabase";
+import type { CompanySlug } from "./sampleData";
+
+type Row = Record<string, any>;
+const must = <T,>(r: { data: T; error: any }): T => { if (r.error) throw new Error(r.error.message); return r.data; };
+
+export interface PriceItem { id?: string; name: string; description?: string; unit: string; unitCost: number; unitPrice: number; trade?: string; productionPerDay?: number; active: boolean }
+
+export async function loadPriceItems(): Promise<PriceItem[]> {
+  const rows = must(await supabase.from("price_book_items").select("*").order("name")) as Row[];
+  return rows.map((r) => ({ id: r.id, name: r.name, description: r.description ?? undefined, unit: r.unit, unitCost: Number(r.unit_cost),
+    unitPrice: Number(r.unit_price), trade: r.trade ?? undefined, productionPerDay: r.production_per_day ? Number(r.production_per_day) : undefined, active: r.active }));
+}
+export async function savePriceItem(i: PriceItem) {
+  const row = { name: i.name.trim(), description: i.description?.trim() || null, unit: i.unit.trim(), unit_cost: i.unitCost, unit_price: i.unitPrice,
+    trade: i.trade?.trim() || null, production_per_day: i.productionPerDay ?? null, active: i.active };
+  must(i.id ? await supabase.from("price_book_items").update(row).eq("id", i.id) : await supabase.from("price_book_items").insert(row));
+}
+
+export interface SubFull { id?: string; companyName: string; contactName?: string; email?: string; phone?: string; cslbLicense?: string; trades: string[];
+  licenseExpires?: string; glExpires?: string; wcExpires?: string; w9: boolean; active: boolean }
+
+export async function loadSubsFull(): Promise<SubFull[]> {
+  const rows = must(await supabase.from("subcontractors").select("*").order("company_name")) as Row[];
+  return rows.map((r) => ({ id: r.id, companyName: r.company_name, contactName: r.contact_name ?? undefined, email: r.email ?? undefined, phone: r.phone ?? undefined,
+    cslbLicense: r.cslb_license ?? undefined, trades: r.trades ?? [], licenseExpires: r.license_expires ?? undefined, glExpires: r.insurance_gl_expires ?? undefined,
+    wcExpires: r.insurance_wc_expires ?? undefined, w9: r.w9_on_file, active: r.active }));
+}
+export async function saveSub(x: SubFull) {
+  const row = { company_name: x.companyName.trim(), contact_name: x.contactName?.trim() || null, email: x.email?.trim() || null, phone: x.phone?.trim() || null,
+    cslb_license: x.cslbLicense?.trim() || null, trades: x.trades, license_expires: x.licenseExpires || null, insurance_gl_expires: x.glExpires || null,
+    insurance_wc_expires: x.wcExpires || null, w9_on_file: x.w9, active: x.active };
+  must(x.id ? await supabase.from("subcontractors").update(row).eq("id", x.id) : await supabase.from("subcontractors").insert(row));
+}
+
+export type Role = "admin" | "owner_overview" | "office_support" | "receptionist" | "salesperson" | "pm" | "designer";
+export interface Tier { maxCostPct: number; inclusive: boolean; rate: number; bonusRate: number }
+export interface TeamMember {
+  id: string; name: string; email?: string; phone?: string; active: boolean; contractor: boolean; hasLogin?: boolean;
+  roles: { company: CompanySlug; role: Role }[];
+  salesRate: number; dockPct: number; coTiers: Tier[];
+}
+export const DEFAULT_TIERS: Tier[] = [
+  { maxCostPct: 0.52, inclusive: false, rate: 0.10, bonusRate: 0.05 }, { maxCostPct: 0.61, inclusive: true, rate: 0.10, bonusRate: 0 },
+];
+
+export async function loadTeam(): Promise<TeamMember[]> {
+  const [people, roles, settings] = await Promise.all([
+    supabase.from("profiles").select("id, full_name, email, phone, active, is_contractor").order("full_name"),
+    supabase.from("memberships").select("profile_id, role, company:companies(slug)"),
+    supabase.from("commission_settings").select("*"),
+  ]);
+  const rs = must(roles) as Row[];
+  const cs = must(settings) as Row[];
+  return (must(people) as Row[]).filter((p) => !(rs.some((r) => r.profile_id === p.id && r.role === "subcontractor"))).map((p) => {
+    const c = cs.find((x) => x.profile_id === p.id);
+    return { id: p.id, name: p.full_name, email: p.email ?? undefined, phone: p.phone ?? undefined, active: p.active, contractor: p.is_contractor,
+      roles: rs.filter((r) => r.profile_id === p.id).map((r) => ({ company: r.company?.slug, role: r.role })),
+      salesRate: c ? Number(c.sales_rate) : 0.08, dockPct: c ? Number(c.sales_dock_pct) : 0, coTiers: (c?.co_tiers as Tier[]) ?? DEFAULT_TIERS };
+  });
+}
+
+let companyIds: Record<string, string> | null = null;
+async function companyId(slug: CompanySlug) {
+  if (!companyIds) companyIds = Object.fromEntries((must(await supabase.from("companies").select("id, slug")) as Row[]).map((c) => [c.slug, c.id]));
+  return companyIds![slug]!;
+}
+
+/** Saves a person. Your own roles are never changed from here (so you can't lock yourself out). */
+export async function saveMember(m: TeamMember | (Omit<TeamMember, "id"> & { id?: string }), selfId?: string) {
+  const row = { full_name: m.name.trim(), email: m.email?.trim().toLowerCase() || null, phone: m.phone?.trim() || null, active: m.active, is_contractor: m.contractor };
+  let id = m.id;
+  if (id) must(await supabase.from("profiles").update(row).eq("id", id));
+  else id = (must(await supabase.from("profiles").insert(row).select("id").single()) as Row).id as string;
+  if (id !== selfId) {
+    must(await supabase.from("memberships").delete().eq("profile_id", id).neq("role", "subcontractor"));
+  }
+  if (id !== selfId && m.roles.length) {
+    const rows = await Promise.all(m.roles.map(async (r) => ({ profile_id: id, company_id: await companyId(r.company), role: r.role })));
+    must(await supabase.from("memberships").insert(rows));
+  }
+  must(await supabase.from("commission_settings").upsert({ profile_id: id, sales_rate: m.salesRate, sales_dock_pct: m.dockPct, co_tiers: m.coTiers, updated_at: new Date().toISOString() }));
+}

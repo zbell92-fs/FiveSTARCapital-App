@@ -1,0 +1,293 @@
+// Management pages: price book, subcontractors, team.
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
+import { formatUSD } from "@fsc/core";
+import type { S } from "./styles";
+import { useTheme } from "./theme";
+import { COMPANIES, type CompanySlug } from "./sampleData";
+import {
+  DEFAULT_TIERS, loadPriceItems, loadSubsFull, loadTeam, saveMember, savePriceItem, saveSub,
+  type PriceItem, type Role, type SubFull, type TeamMember,
+} from "./adminData";
+
+const TRADES = ["demo", "grading", "drainage", "concrete", "pavers", "patio-covers", "irrigation", "lighting", "planting", "sod", "other"];
+const money = (c: number) => String(c / 100);
+const cents = (v: string) => Math.round((Number(v.replace(/[^0-9.]/g, "")) || 0) * 100);
+const today = () => new Date().toISOString().slice(0, 10);
+const in30 = () => { const d = new Date(); d.setDate(d.getDate() + 30); return d.toISOString().slice(0, 10); };
+
+function useLoad<T>(fn: () => Promise<T>, enabled: boolean) {
+  const [data, setData] = useState<T | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const reload = useCallback(async () => { try { setData(await fn()); } catch (e: any) { setProblem(e.message); } }, [fn]);
+  useEffect(() => { if (enabled) reload(); }, [enabled, reload]);
+  return { data, problem, setProblem, reload };
+}
+
+function Field({ s, label, value, onChange, placeholder, numeric, flex }: { s: S; label: string; value: string; onChange: (v: string) => void; placeholder?: string; numeric?: boolean; flex?: number }) {
+  const theme = useTheme();
+  return (
+    <View style={{ flex: flex ?? 1, minWidth: 120 }}>
+      <Text style={[s.statLabel, { marginTop: 8 }]}>{label}</Text>
+      <TextInput style={[s.input, { flex: 0, marginTop: 4 }]} value={value} onChangeText={onChange} placeholder={placeholder} placeholderTextColor={theme.textMuted}
+        keyboardType={numeric ? "numeric" : "default"} />
+    </View>
+  );
+}
+
+const Chip = ({ s, label, on, onPress }: { s: S; label: string; on: boolean; onPress: () => void }) => (
+  <Pressable onPress={onPress} style={[s.chip, { marginTop: 6 }, on && s.chipOn]}><Text style={[s.chipText, on && s.chipTextOn]}>{label}</Text></Pressable>
+);
+
+const NotSignedIn = ({ s }: { s: S }) => <Text style={[s.badge, s.notice]}>Sample preview: sign in as an admin to manage this.</Text>;
+
+// ------------------------------------------------------------------ price book
+
+export function PriceBookPage({ s, canEdit, isAdmin }: { s: S; canEdit: boolean; isAdmin: boolean }) {
+  const theme = useTheme();
+  const { data, problem, setProblem, reload } = useLoad(loadPriceItems, canEdit);
+  const [find, setFind] = useState("");
+  const [edit, setEdit] = useState<PriceItem | null>(null);
+  const [showInactive, setShowInactive] = useState(false);
+  if (!canEdit) return <NotSignedIn s={s} />;
+  if (!data) return <ActivityIndicator color={theme.primary} />;
+  const shown = data.filter((i) => (showInactive || i.active) && `${i.name} ${i.trade ?? ""}`.toLowerCase().includes(find.toLowerCase()));
+
+  const save = async () => {
+    if (!edit) return;
+    if (!edit.name.trim() || !edit.unit.trim()) return setProblem("Name and unit are required.");
+    try { await savePriceItem(edit); setEdit(null); await reload(); } catch (e: any) { setProblem(e.message); }
+  };
+
+  return (
+    <View style={{ maxWidth: 1100 }}>
+      <View style={s.titleRow}>
+        <Text style={s.title}>Price book</Text>
+        {isAdmin && <Pressable style={[s.button, { marginTop: 0 }]} onPress={() => setEdit({ name: "", unit: "sqft", unitCost: 0, unitPrice: 0, active: true })}><Text style={s.buttonText}>+ New item</Text></Pressable>}
+      </View>
+      <Text style={s.muted}>Cost is what the sub is paid. Price is what the client pays. Production rate drafts the schedule.</Text>
+      {problem && <Text style={[s.badge, s.warn]}>{problem}</Text>}
+      {edit && (
+        <View style={[s.card, { marginTop: 12, borderColor: theme.primary }]}>
+          <Text style={s.cardTitle}>{edit.id ? "Edit item" : "New item"}</Text>
+          <View style={[s.row, { flexWrap: "wrap" }]}>
+            <Field s={s} label="Name" value={edit.name} onChange={(v) => setEdit({ ...edit, name: v })} flex={2} />
+            <Field s={s} label="Unit" value={edit.unit} onChange={(v) => setEdit({ ...edit, unit: v })} placeholder="sqft, lnft, unit…" />
+            <Field s={s} label="Sub cost per unit ($)" value={money(edit.unitCost)} onChange={(v) => setEdit({ ...edit, unitCost: cents(v) })} numeric />
+            <Field s={s} label="Client price per unit ($)" value={money(edit.unitPrice)} onChange={(v) => setEdit({ ...edit, unitPrice: cents(v) })} numeric />
+            <Field s={s} label="Units per crew-day" value={edit.productionPerDay ? String(edit.productionPerDay) : ""} onChange={(v) => setEdit({ ...edit, productionPerDay: Number(v) || undefined })} numeric />
+          </View>
+          <Field s={s} label="Description (shows on quotes)" value={edit.description ?? ""} onChange={(v) => setEdit({ ...edit, description: v })} />
+          <Text style={[s.statLabel, { marginTop: 8 }]}>Trade (picks the sub and the schedule order)</Text>
+          <View style={s.rowWrap}>{TRADES.map((t) => <Chip key={t} s={s} label={t} on={edit.trade === t} onPress={() => setEdit({ ...edit, trade: t })} />)}</View>
+          {edit.unitPrice > 0 && <Text style={[s.statLabel, { marginTop: 8 }]}>Cost is {((edit.unitCost / edit.unitPrice) * 100).toFixed(1)}% of price</Text>}
+          <View style={s.row}>
+            <Pressable style={s.button} onPress={save}><Text style={s.buttonText}>Save</Text></Pressable>
+            {edit.id && <Pressable style={[s.button, s.buttonGhost]} onPress={() => setEdit({ ...edit, active: !edit.active })}><Text style={s.buttonGhostText}>{edit.active ? "Retire item" : "Bring back"}</Text></Pressable>}
+            <Pressable style={[s.button, s.buttonGhost]} onPress={() => setEdit(null)}><Text style={s.buttonGhostText}>Cancel</Text></Pressable>
+          </View>
+        </View>
+      )}
+      <View style={[s.row, { alignItems: "center", marginTop: 12 }]}>
+        <TextInput style={s.search} value={find} onChangeText={setFind} placeholder="Search items" placeholderTextColor={theme.textMuted} />
+        <Chip s={s} label="Show retired" on={showInactive} onPress={() => setShowInactive(!showInactive)} />
+      </View>
+      <View style={[s.table, { marginTop: 12 }]}>
+        <View style={[s.tr, s.thRow]}>
+          {[["Item", 2.4], ["Trade", 1], ["Unit", 0.7], ["Cost", 0.9], ["Price", 0.9], ["Cost %", 0.8], ["Per day", 0.8]].map(([l, f]) =>
+            <Text key={l as string} style={[s.th, { flex: f as number }]}>{l}</Text>)}
+        </View>
+        {shown.map((i) => (
+          <Pressable key={i.id} disabled={!isAdmin} onPress={() => setEdit(i)} style={({ hovered }: any) => [s.tr, hovered && s.trHover, !i.active && { opacity: 0.5 }]}>
+            <Text style={[s.tdStrong, { flex: 2.4 }]} numberOfLines={1}>{i.name}</Text>
+            <Text style={[s.td, { flex: 1 }]}>{i.trade ?? "–"}</Text>
+            <Text style={[s.td, { flex: 0.7 }]}>{i.unit}</Text>
+            <Text style={[s.td, { flex: 0.9 }]}>{formatUSD(i.unitCost)}</Text>
+            <Text style={[s.td, { flex: 0.9 }]}>{formatUSD(i.unitPrice)}</Text>
+            <Text style={[s.td, { flex: 0.8 }, i.unitPrice > 0 && i.unitCost / i.unitPrice > 0.6 && { color: theme.warn.fg, fontWeight: "700" }]}>
+              {i.unitPrice > 0 ? `${((i.unitCost / i.unitPrice) * 100).toFixed(0)}%` : "–"}
+            </Text>
+            <Text style={[s.td, { flex: 0.8 }]}>{i.productionPerDay ?? "–"}</Text>
+          </Pressable>
+        ))}
+      </View>
+      {!isAdmin && <Text style={[s.muted, { marginTop: 8 }]}>Only admins can change the price book.</Text>}
+    </View>
+  );
+}
+
+// ------------------------------------------------------------------ subcontractors
+
+export function SubsPage({ s, canEdit, isAdmin }: { s: S; canEdit: boolean; isAdmin: boolean }) {
+  const theme = useTheme();
+  const { data, problem, setProblem, reload } = useLoad(loadSubsFull, canEdit);
+  const [edit, setEdit] = useState<SubFull | null>(null);
+  if (!canEdit) return <NotSignedIn s={s} />;
+  if (!data) return <ActivityIndicator color={theme.primary} />;
+  const status = (x: SubFull) => {
+    const dates = [x.licenseExpires, x.glExpires, x.wcExpires].filter(Boolean) as string[];
+    if (dates.length < 3 || !x.w9) return { label: "Missing documents", style: s.notice };
+    const first = dates.sort()[0]!;
+    if (first < today()) return { label: `Expired ${first}`, style: s.warn };
+    if (first < in30()) return { label: `Expires ${first}`, style: s.notice };
+    return { label: "Compliant", style: s.good };
+  };
+  const save = async () => {
+    if (!edit) return;
+    if (!edit.companyName.trim()) return setProblem("Company name is required.");
+    try { await saveSub(edit); setEdit(null); await reload(); } catch (e: any) { setProblem(e.message); }
+  };
+  const d = (v?: string) => v ?? "";
+  return (
+    <View style={{ maxWidth: 1100 }}>
+      <View style={s.titleRow}>
+        <Text style={s.title}>Subcontractors</Text>
+        {isAdmin && <Pressable style={[s.button, { marginTop: 0 }]} onPress={() => setEdit({ companyName: "", trades: [], w9: false, active: true })}><Text style={s.buttonText}>+ New sub</Text></Pressable>}
+      </View>
+      <Text style={s.muted}>Keep license and insurance dates current. Expired documents show a warning here and on the home page.</Text>
+      {problem && <Text style={[s.badge, s.warn]}>{problem}</Text>}
+      {edit && (
+        <View style={[s.card, { marginTop: 12, borderColor: theme.primary }]}>
+          <Text style={s.cardTitle}>{edit.id ? edit.companyName : "New subcontractor"}</Text>
+          <View style={[s.row, { flexWrap: "wrap" }]}>
+            <Field s={s} label="Company" value={edit.companyName} onChange={(v) => setEdit({ ...edit, companyName: v })} flex={2} />
+            <Field s={s} label="CSLB license #" value={d(edit.cslbLicense)} onChange={(v) => setEdit({ ...edit, cslbLicense: v })} />
+            <Field s={s} label="Contact" value={d(edit.contactName)} onChange={(v) => setEdit({ ...edit, contactName: v })} />
+            <Field s={s} label="Phone" value={d(edit.phone)} onChange={(v) => setEdit({ ...edit, phone: v })} />
+            <Field s={s} label="Email" value={d(edit.email)} onChange={(v) => setEdit({ ...edit, email: v })} flex={2} />
+          </View>
+          <View style={[s.row, { flexWrap: "wrap" }]}>
+            <Field s={s} label="License expires (YYYY-MM-DD)" value={d(edit.licenseExpires)} onChange={(v) => setEdit({ ...edit, licenseExpires: v })} />
+            <Field s={s} label="General liability expires" value={d(edit.glExpires)} onChange={(v) => setEdit({ ...edit, glExpires: v })} />
+            <Field s={s} label="Workers' comp expires" value={d(edit.wcExpires)} onChange={(v) => setEdit({ ...edit, wcExpires: v })} />
+          </View>
+          <Text style={[s.statLabel, { marginTop: 8 }]}>Trades</Text>
+          <View style={s.rowWrap}>{TRADES.map((t) => <Chip key={t} s={s} label={t} on={edit.trades.includes(t)}
+            onPress={() => setEdit({ ...edit, trades: edit.trades.includes(t) ? edit.trades.filter((x) => x !== t) : [...edit.trades, t] })} />)}</View>
+          <View style={s.rowWrap}>
+            <Chip s={s} label={edit.w9 ? "W-9 on file ✓" : "No W-9 yet"} on={edit.w9} onPress={() => setEdit({ ...edit, w9: !edit.w9 })} />
+            <Chip s={s} label={edit.active ? "Active" : "Inactive"} on={edit.active} onPress={() => setEdit({ ...edit, active: !edit.active })} />
+          </View>
+          <View style={s.row}>
+            <Pressable style={s.button} onPress={save}><Text style={s.buttonText}>Save</Text></Pressable>
+            <Pressable style={[s.button, s.buttonGhost]} onPress={() => setEdit(null)}><Text style={s.buttonGhostText}>Cancel</Text></Pressable>
+          </View>
+        </View>
+      )}
+      <View style={[s.gridTwo, { marginTop: 12 }]}>
+        {data.map((x) => {
+          const st = status(x);
+          return (
+            <Pressable key={x.id} disabled={!isAdmin} onPress={() => setEdit(x)} style={[s.card, s.gridItem, !x.active && { opacity: 0.5 }]}>
+              <View style={s.titleRow}>
+                <Text style={s.cardTitle}>{x.companyName}</Text>
+                <Text style={[s.badge, { marginTop: 0 }, st.style]}>{st.label}</Text>
+              </View>
+              <Text style={s.muted}>{x.trades.join(", ") || "No trades set"}{x.cslbLicense ? ` · Lic ${x.cslbLicense}` : ""}</Text>
+              <Text style={s.muted}>{[x.contactName, x.phone, x.email].filter(Boolean).join(" · ") || "No contact details"}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+// ------------------------------------------------------------------ team
+
+const ROLES: [Role, string][] = [["admin", "Admin"], ["owner_overview", "Owner overview"], ["office_support", "Office (sees costs)"],
+  ["receptionist", "Receptionist"], ["salesperson", "Salesperson"], ["pm", "Project manager"], ["designer", "Designer"]];
+
+export function TeamPage({ s, canEdit, isAdmin, selfId }: { s: S; canEdit: boolean; isAdmin: boolean; selfId?: string }) {
+  const theme = useTheme();
+  const { data, problem, setProblem, reload } = useLoad(loadTeam, canEdit && isAdmin);
+  const [edit, setEdit] = useState<(Omit<TeamMember, "id"> & { id?: string }) | null>(null);
+  const [find, setFind] = useState("");
+  const shown = useMemo(() => (data ?? []).filter((m) => m.name.toLowerCase().includes(find.toLowerCase())), [data, find]);
+  if (!canEdit) return <NotSignedIn s={s} />;
+  if (!isAdmin) return <Text style={[s.badge, s.notice]}>Only admins can manage the team.</Text>;
+  if (!data) return <ActivityIndicator color={theme.primary} />;
+
+  const toggleRole = (company: CompanySlug, role: Role) => edit && setEdit({ ...edit,
+    roles: edit.roles.some((r) => r.company === company && r.role === role)
+      ? edit.roles.filter((r) => !(r.company === company && r.role === role)) : [...edit.roles, { company, role }] });
+  const save = async () => {
+    if (!edit) return;
+    if (!edit.name.trim()) return setProblem("Name is required.");
+    if (!edit.id && !edit.email?.includes("@")) return setProblem("Add their email so they can create a login.");
+    try { await saveMember(edit, selfId); setEdit(null); await reload(); } catch (e: any) { setProblem(e.message); }
+  };
+  const tierPct = (i: number, field: "rate" | "bonusRate") => edit ? String(Math.round((edit.coTiers[i]?.[field] ?? 0) * 1000) / 10) : "";
+  const setTier = (i: number, field: "rate" | "bonusRate", v: string) => edit && setEdit({ ...edit,
+    coTiers: edit.coTiers.map((t, j) => (j === i ? { ...t, [field]: (Number(v) || 0) / 100 } : t)) });
+
+  return (
+    <View style={{ maxWidth: 1100 }}>
+      <View style={s.titleRow}>
+        <Text style={s.title}>Team</Text>
+        <Pressable style={[s.button, { marginTop: 0 }]} onPress={() => setEdit({ name: "", roles: [], active: true, contractor: true, salesRate: 0.08, dockPct: 0, coTiers: DEFAULT_TIERS })}>
+          <Text style={s.buttonText}>+ Add person</Text>
+        </Pressable>
+      </View>
+      <Text style={s.muted}>Add someone with their email, then they create their own login with that email on the sign-in page.</Text>
+      {problem && <Text style={[s.badge, s.warn]}>{problem}</Text>}
+      {edit && (
+        <View style={[s.card, { marginTop: 12, borderColor: theme.primary }]}>
+          <Text style={s.cardTitle}>{edit.id ? edit.name : "New person"}</Text>
+          <View style={[s.row, { flexWrap: "wrap" }]}>
+            <Field s={s} label="Full name" value={edit.name} onChange={(v) => setEdit({ ...edit, name: v })} />
+            <Field s={s} label="Email (for their login)" value={edit.email ?? ""} onChange={(v) => setEdit({ ...edit, email: v })} flex={1.5} />
+            <Field s={s} label="Phone" value={edit.phone ?? ""} onChange={(v) => setEdit({ ...edit, phone: v })} />
+          </View>
+          {edit.id === selfId ? (
+            <Text style={[s.badge, s.notice]}>You can't change your own roles here (so you can't lock yourself out).</Text>
+          ) : (
+            (["fivestar", "capital"] as CompanySlug[]).map((c) => (
+              <View key={c}>
+                <Text style={[s.statLabel, { marginTop: 10 }]}>{COMPANIES[c].name}</Text>
+                <View style={s.rowWrap}>{ROLES.map(([r, l]) => <Chip key={r} s={s} label={l} on={edit.roles.some((x) => x.company === c && x.role === r)} onPress={() => toggleRole(c, r)} />)}</View>
+              </View>
+            ))
+          )}
+          <View style={s.rowWrap}>
+            <Chip s={s} label={edit.contractor ? "Independent contractor (1099)" : "Employee"} on={edit.contractor} onPress={() => setEdit({ ...edit, contractor: !edit.contractor })} />
+            <Chip s={s} label={edit.active ? "Active" : "Inactive (can't sign in)"} on={edit.active} onPress={() => setEdit({ ...edit, active: !edit.active })} />
+          </View>
+          <Text style={[s.h2, { marginTop: 16 }]}>Commission</Text>
+          <View style={[s.row, { flexWrap: "wrap" }]}>
+            <Field s={s} label="Sales rate (%)" value={String(Math.round(edit.salesRate * 1000) / 10)} onChange={(v) => setEdit({ ...edit, salesRate: (Number(v) || 0) / 100 })} numeric />
+            <Field s={s} label="Docked when job cost > 60% (% of payout)" value={String(Math.round(edit.dockPct * 1000) / 10)} onChange={(v) => setEdit({ ...edit, dockPct: (Number(v) || 0) / 100 })} numeric flex={1.5} />
+          </View>
+          <View style={[s.row, { flexWrap: "wrap" }]}>
+            <Field s={s} label="CO under 52% cost: rate when paid (%)" value={tierPct(0, "rate")} onChange={(v) => setTier(0, "rate", v)} numeric />
+            <Field s={s} label="…plus month-end bonus (%)" value={tierPct(0, "bonusRate")} onChange={(v) => setTier(0, "bonusRate", v)} numeric />
+            <Field s={s} label="CO 52–61% cost: rate (%)" value={tierPct(1, "rate")} onChange={(v) => setTier(1, "rate", v)} numeric />
+          </View>
+          <View style={s.row}>
+            <Pressable style={s.button} onPress={save}><Text style={s.buttonText}>Save</Text></Pressable>
+            <Pressable style={[s.button, s.buttonGhost]} onPress={() => setEdit(null)}><Text style={s.buttonGhostText}>Cancel</Text></Pressable>
+          </View>
+        </View>
+      )}
+      <TextInput style={[s.search, { marginTop: 12 }]} value={find} onChangeText={setFind} placeholder="Search people" placeholderTextColor={theme.textMuted} />
+      <View style={[s.table, { marginTop: 12 }]}>
+        <View style={[s.tr, s.thRow]}>
+          {[["Name", 1.6], ["Roles", 3], ["Email", 1.8], ["Sales %", 0.7]].map(([l, f]) => <Text key={l as string} style={[s.th, { flex: f as number }]}>{l}</Text>)}
+        </View>
+        {shown.map((m) => (
+          <Pressable key={m.id} onPress={() => setEdit(m)} style={({ hovered }: any) => [s.tr, hovered && s.trHover, !m.active && { opacity: 0.5 }]}>
+            <Text style={[s.tdStrong, { flex: 1.6 }]} numberOfLines={1}>{m.name}</Text>
+            <Text style={[s.td, { flex: 3 }]} numberOfLines={2}>
+              {(["fivestar", "capital"] as CompanySlug[]).map((c) => {
+                const rs = m.roles.filter((r) => r.company === c).map((r) => ROLES.find(([k]) => k === r.role)?.[1] ?? r.role);
+                return rs.length ? `${c === "fivestar" ? "FiveSTAR" : "Capital"}: ${rs.join(", ")}` : null;
+              }).filter(Boolean).join(" · ") || "No roles"}
+            </Text>
+            <Text style={[s.td, { flex: 1.8 }]} numberOfLines={1}>{m.email ?? "No email yet"}</Text>
+            <Text style={[s.td, { flex: 0.7 }]}>{m.roles.some((r) => r.role === "salesperson") ? `${(m.salesRate * 100).toFixed(1)}%` : "–"}</Text>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+}

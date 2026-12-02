@@ -424,3 +424,22 @@ do $$ begin
           where p.source_key = format('pm3:%s', pr.id) and pr.client_id = '55555555-0000-0000-0000-000000000099') = 9250, 'PM closing wrong';
 end $$;
 \echo 'MONEY CHECKS PASSED'
+
+-- 19. Admin adds a new team member before they have a login; non-admins can't.
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000002'; -- Shamarie (admin)
+insert into profiles (full_name, email) values ('New Salesperson', 'new.sales@example.com');
+insert into memberships select id, '11111111-0000-0000-0000-000000000001', 'salesperson' from profiles where email = 'new.sales@example.com';
+update subcontractors set insurance_gl_expires = current_date + 10 where company_name = 'Robby Landscape';
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000004'; -- Bailey (not admin)
+do $$ begin
+  begin insert into profiles (full_name, email) values ('Sneaky', 'sneaky@example.com'); raise exception 'non-admin added a person';
+  exception when insufficient_privilege then null; end;
+  assert (select count(*) from subcontractor_compliance_alerts where company_name = 'Robby Landscape') = 1, 'expiring insurance should alert';
+end $$;
+reset role;
+insert into auth.users (id, email) values ('aaaaaaaa-2222-2222-2222-222222222222', 'new.sales@example.com');
+do $$ begin
+  assert exists (select 1 from memberships where profile_id = 'aaaaaaaa-2222-2222-2222-222222222222' and role = 'salesperson'), 'new person login should link';
+end $$;
+\echo 'ADMIN CHECKS PASSED'

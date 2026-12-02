@@ -22,13 +22,14 @@ import { QuoteBuilder } from "./src/QuoteBuilder";
 import { SignPage } from "./src/SignPage";
 import { ProjectField, type FieldTab } from "./src/ProjectField";
 import { PayoutsPage, ProjectMoneyTab } from "./src/Money";
+import { PriceBookPage, SubsPage, TeamPage } from "./src/Admin";
 import { Platform } from "react-native";
 import { supabase } from "./src/supabase";
 import { SignIn } from "./src/SignIn";
 import { makeTheme, ThemeContext, useTheme } from "./src/theme";
 import { makeStyles, type S } from "./src/styles";
 
-type Screen = { name: "home" } | { name: "payouts" } | { name: "projects" } | { name: "newProject" } | { name: "project"; id: string } | { name: "changeOrder"; id: string } | { name: "quote"; id: string };
+type Screen = { name: "home" } | { name: "payouts" } | { name: "priceBook" } | { name: "subs" } | { name: "team" } | { name: "more" } | { name: "projects" } | { name: "newProject" } | { name: "project"; id: string } | { name: "changeOrder"; id: string } | { name: "quote"; id: string };
 type Mode = "loading" | "signedOut" | "live" | "sample";
 
 const pct = (v: number | null) => (v === null ? "–" : `${(v * 100).toFixed(1)}%`);
@@ -122,8 +123,14 @@ function App() {
   if (mode === "signedOut") return <SignIn onPreview={startSample} />;
 
   const project = "id" in screen ? projects.find((p) => p.id === screen.id) : undefined;
-  const switchCompany = (c: CompanySlug) => { setCompany(c); setScreen(screen.name === "home" || screen.name === "payouts" ? screen : { name: "projects" }); setToast(null); };
+  const switchCompany = (c: CompanySlug) => { setCompany(c); setScreen(["home", "payouts", "subs", "priceBook", "team", "more"].includes(screen.name) ? screen : { name: "projects" }); setToast(null); };
 
+  const NAV: Record<string, Screen["name"]> = { Home: "home", Projects: "projects", Payouts: "payouts", Subcontractors: "subs", "Price book": "priceBook", Team: "team", More: "more" };
+  const topLevel = ["home", "payouts", "subs", "priceBook", "team", "more"];
+  const go = (label: string) => setScreen({ name: NAV[label] ?? "projects" } as Screen);
+  const isActive = (label: string) => (label === "Projects" ? !topLevel.includes(screen.name)
+    : label === "More" ? ["more", "subs", "priceBook", "team"].includes(screen.name) : screen.name === NAV[label]);
+  const isAdminUser = mode === "live" && !!me?.roles.includes("admin");
   const newProject = () => (mode === "live" ? setScreen({ name: "newProject" }) : setToast("Sign in to create projects. The sample preview doesn't save."));
   const signOut = () => (mode === "sample" ? setMode("signedOut") : supabase.auth.signOut());
   const content = (
@@ -136,6 +143,18 @@ function App() {
           onAddTask={async (t) => { await addTask(t); setTasks(await loadTasks()); }}
           onToggleTask={async (id, done) => { setTasks(tasks.map((x) => (x.id === id ? { ...x, status: done ? "done" : "open" } : x))); await setTaskDone(id, done); setTasks(await loadTasks()); }}
           onReviewCO={async (id) => { await markChangeOrderReviewed(id); await loadLive(); setToast("Change order marked reviewed"); }} />
+      )}
+      {screen.name === "priceBook" && <PriceBookPage s={s} canEdit={mode === "live"} isAdmin={isAdminUser} />}
+      {screen.name === "subs" && <SubsPage s={s} canEdit={mode === "live"} isAdmin={isAdminUser} />}
+      {screen.name === "team" && <TeamPage s={s} canEdit={mode === "live"} isAdmin={isAdminUser} selfId={me?.id} />}
+      {screen.name === "more" && (
+        <View>
+          <Text style={s.title}>More</Text>
+          {["Subcontractors", "Price book", ...(isAdminUser ? ["Team"] : [])].map((l) => (
+            <Pressable key={l} onPress={() => go(l)} style={[s.card, s.titleRow]}><Text style={s.cardTitle}>{l}</Text><Text style={s.muted}>›</Text></Pressable>
+          ))}
+          <Pressable onPress={() => setDark(!dark)} style={[s.card, s.titleRow]}><Text style={s.cardTitle}>{dark ? "Light mode" : "Dark mode"}</Text><Text style={s.muted}>{dark ? "☀" : "☾"}</Text></Pressable>
+        </View>
       )}
       {screen.name === "payouts" && (
         <PayoutsPage s={s} me={mode === "live" ? me : null} company={company} people={people} projects={projects.filter((p) => p.company === company)} />
@@ -171,12 +190,10 @@ function App() {
     <View style={s.sampleBanner}><Text style={s.sampleText}>Preview with SAMPLE data. Sign in to see the live database.</Text></View>
   );
 
-  const isActive = (label: string) => (label === "Home" ? screen.name === "home" : label === "Payouts" ? screen.name === "payouts"
-    : label === "Projects" ? !["home", "payouts"].includes(screen.name) : false);
 
   if (wide) {
     const nav: [string, boolean][] = [["Home", true], ["Projects", true], ["Leads", false], ["Change orders", false], ["Payouts", true],
-      ["Subcontractors", false], ["Price book", false], ["Reports", false]];
+      ["Subcontractors", true], ["Price book", true], ...(isAdminUser || mode === "sample" ? [["Team", true]] as [string, boolean][] : []), ["Reports", false]];
     return (
       <ThemeContext.Provider value={theme}>
         <StatusBar style={dark ? "light" : "dark"} />
@@ -196,7 +213,7 @@ function App() {
               )}
             </View>
             {nav.map(([label, live]) => (
-              <Pressable key={label} disabled={!live} onPress={() => setScreen(label === "Home" ? { name: "home" } : label === "Payouts" ? { name: "payouts" } : { name: "projects" })}
+              <Pressable key={label} disabled={!live} onPress={() => go(label)}
                 style={[s.navRow, isActive(label) && s.navRowOn]}>
                 <Text style={[s.navText, isActive(label) && s.navTextOn, !live && { opacity: 0.55 }]}>{label}</Text>
                 {!live && <Text style={s.soon}>soon</Text>}
@@ -258,8 +275,8 @@ function App() {
           {sampleBanner}
           <ScrollView contentContainerStyle={s.body}>{content}</ScrollView>
           <View style={s.bottomNav}>
-            {(["Home", "Projects", "Payouts"] as const).map((label) => (
-              <Pressable key={label} onPress={() => setScreen(label === "Home" ? { name: "home" } : label === "Payouts" ? { name: "payouts" } : { name: "projects" })}
+            {(["Home", "Projects", "Payouts", "More"] as const).map((label) => (
+              <Pressable key={label} onPress={() => go(label)}
                 style={[s.bottomNavBtn, isActive(label) && s.bottomNavBtnOn]}>
                 <Text style={[s.bottomNavText, isActive(label) && s.bottomNavTextOn]}>{label}</Text>
               </Pressable>
