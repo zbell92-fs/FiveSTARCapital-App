@@ -67,5 +67,12 @@ Planning docs (source of truth for business rules):
 - Deploy with `scripts/deploy-web.sh` (uploads only the built site; token injected by the environment proxy).
 - Vercel deployment protection: production domain public, deployment URLs/previews protected.
 
+## Design
+- Theme: company-branded, either/or (no combined view in the app shell). FiveSTAR = green #225238,
+  Capital = gold #b8862b (gold carries dark text for contrast). Light/dark mode toggle, saved per device.
+  Tokens live in `app/src/theme.ts`; screens must use theme tokens, never hard-coded colors.
+- People who work for only one company never see the switcher.
+- Inspiration: yum.design (UI search engine for real app screens).
+
 ## Next up
 Phase 1 screens (projects, change orders, sub contracts, sub portal signing) writing to the database.

@@ -39,6 +39,7 @@ export interface ProjectView {
 export interface Me {
   name: string;
   roles: string[];
+  companies: CompanySlug[]; // companies this person works in
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -84,8 +85,14 @@ export async function loadMe(): Promise<Me | null> {
   const { data: auth } = await supabase.auth.getUser();
   if (!auth.user) return null;
   const { data: profile } = await supabase.from("profiles").select("full_name").eq("id", auth.user.id).maybeSingle();
-  const { data: roles } = await supabase.from("memberships").select("role").eq("profile_id", auth.user.id);
-  return { name: profile?.full_name ?? auth.user.email ?? "", roles: [...new Set((roles ?? []).map((r) => r.role as string))] };
+  const { data: rows } = await supabase.from("memberships").select("role, company:companies(slug)").eq("profile_id", auth.user.id);
+  const list = (rows ?? []) as Row[];
+  const companies = [...new Set(list.map((r) => r.company?.slug as CompanySlug).filter(Boolean))];
+  return {
+    name: profile?.full_name ?? auth.user.email ?? "",
+    roles: [...new Set(list.map((r) => r.role as string))],
+    companies: companies.length ? companies : ["fivestar"],
+  };
 }
 
 export async function loadProjects(): Promise<ProjectView[]> {
