@@ -4,11 +4,12 @@ import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-nativ
 import { formatUSD } from "@fsc/core";
 import type { S } from "./styles";
 import { useTheme } from "./theme";
-import type { Me, Person, ProjectView } from "./data";
+import { loadCompanyStaff, type Me, type Person, type ProjectView, type StaffOption } from "./data";
 import type { CompanySlug } from "./sampleData";
 import {
   approvePayout, createClawback, loadPayouts, loadProjectMoney, markPayoutPaid, okayPayout, recordPayment, releaseBonuses,
   setMilestoneStatus, type PayoutView, type ProjectMoney,
+  createDesign, loadDesign, plantingPlanDelivered, recordDesignPayment, type DesignContract,
 } from "./moneyData";
 
 const whole = (c: number) => (c / 100).toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
@@ -253,6 +254,127 @@ function Clawback({ s, people, projects, onSave }: { s: S; people: Person[]; pro
       <TextInput style={[s.input, { flex: 0, marginTop: 8 }]} keyboardType="numeric" value={amt} onChangeText={setAmt} placeholder="Amount to claw back ($)" placeholderTextColor={theme.textMuted} />
       <TextInput style={[s.input, { flex: 0, marginTop: 8 }]} value={note} onChangeText={setNote} placeholder="Why (required)" placeholderTextColor={theme.textMuted} />
       <Pressable style={s.button} onPress={() => who && proj && Number(amt) > 0 && onSave(who, proj, Math.round(Number(amt) * 100), note)}><Text style={s.buttonText}>Record clawback</Text></Pressable>
+    </View>
+  );
+}
+
+// ------------------------------------------------------------------ Design tab
+
+const STAGES: ["deposit" | "concept" | "final", string, number][] = [["deposit", "Deposit (10%)", 0.1], ["concept", "Concept meeting (50%)", 0.5], ["final", "Final (40%)", 0.4]];
+
+export function DesignTab({ s, project, canEdit, company }: { s: S; project: ProjectView; canEdit: boolean; company: CompanySlug }) {
+  const theme = useTheme();
+  const [dc, setDc] = useState<DesignContract | null | undefined>(undefined);
+  const [designers, setDesigners] = useState<StaffOption[]>([]);
+  const [designer, setDesigner] = useState<string | undefined>();
+  const [price, setPrice] = useState("");
+  const [method, setMethod] = useState("card");
+  const [extra, setExtra] = useState("");
+  const [problem, setProblem] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const reload = useCallback(async () => {
+    if (!canEdit) { setDc(null); return; }
+    try {
+      const [d, staff] = await Promise.all([loadDesign(project.id), loadCompanyStaff(company)]);
+      setDc(d); setDesigners(staff.filter((x) => x.role === "designer"));
+      if (d?.designerId) setDesigner(d.designerId);
+    } catch (e: any) { setProblem(e.message); }
+  }, [project.id, canEdit, company]);
+  useEffect(() => { reload(); }, [reload]);
+  const run = async (fn: () => Promise<void>, ok?: string) => {
+    setProblem(null); setToast(null);
+    try { await fn(); await reload(); if (ok) setToast(ok); } catch (e: any) { setProblem(e?.message ?? String(e)); }
+  };
+
+  if (!canEdit) return <Text style={[s.badge, s.notice]}>Sample preview: sign in to set up design contracts.</Text>;
+  if (dc === undefined) return <ActivityIndicator color={theme.primary} />;
+
+  const designerChips = (
+    <View style={s.rowWrap}>
+      {designers.map((x) => (
+        <Pressable key={x.id} onPress={() => setDesigner(x.id)} style={[s.chip, { marginTop: 6 }, designer === x.id && s.chipOn]}>
+          <Text style={[s.chipText, designer === x.id && s.chipTextOn]}>{x.name}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+  const methods = (
+    <View style={s.rowWrap}>
+      {METHODS.slice(0, 3).map(([k, l]) => (
+        <Pressable key={k} onPress={() => setMethod(k)} style={[s.chip, { marginTop: 6 }, method === k && s.chipOn]}><Text style={[s.chipText, method === k && s.chipTextOn]}>{l}</Text></Pressable>
+      ))}
+    </View>
+  );
+
+  return (
+    <View>
+      {problem && <Text style={[s.badge, s.warn]}>{problem}</Text>}
+      {toast && <Text style={[s.badge, s.good]}>✓ {toast}</Text>}
+      {!dc ? (
+        <View style={s.card}>
+          <Text style={s.cardTitle}>Design contract</Text>
+          <Text style={s.muted}>A design is its own contract: 10% deposit, 50% at the concept meeting, 40% at final. The designer earns 60% and the salesperson 20%, half at concept and half at final.</Text>
+          <Text style={[s.statLabel, { marginTop: 10 }]}>Designer</Text>
+          {designerChips}
+          <View style={s.row}>
+            <TextInput style={s.input} keyboardType="numeric" value={price} onChangeText={setPrice} placeholder="Design price ($)" placeholderTextColor={theme.textMuted} />
+            <Pressable style={[s.button, { marginTop: 0 }]} onPress={() => designer && Number(price) > 0
+              ? run(() => createDesign(project.id, designer, Math.round(Number(price) * 100)), "Design contract created")
+              : setProblem("Choose the designer and enter the price.")}>
+              <Text style={s.buttonText}>Create design contract</Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : (
+        <View>
+          <View style={[s.statRow, { flexWrap: "wrap" }]}>
+            <View style={[s.hero, { flex: 1, minWidth: 200, marginBottom: 0 }]}>
+              <Text style={s.heroLabel}>Design contract</Text>
+              <Text style={s.heroValue}>{whole(dc.price)}</Text>
+              <Text style={s.heroSub}>{designers.find((x) => x.id === dc.designerId)?.name ?? "Designer"} · {dc.status === "complete" ? "Complete" : "In progress"}</Text>
+            </View>
+          </View>
+          {STAGES.map(([stage, label]) => {
+            const due = stage === "final" ? dc.price - Math.round(dc.price * 0.1) - Math.round(dc.price * 0.5) : Math.round(dc.price * (stage === "deposit" ? 0.1 : 0.5));
+            const paid = dc.paid[stage] ?? 0;
+            return (
+              <View key={stage} style={s.card}>
+                <View style={s.titleRow}>
+                  <Text style={s.cardTitle}>{label}</Text>
+                  <Text style={[s.badge, { marginTop: 0 }, paid >= due ? s.good : s.notice]}>{paid >= due ? "Paid" : `${whole(due - paid)} due`}</Text>
+                </View>
+                {paid < due && (
+                  <>
+                    {methods}
+                    <Pressable onPress={() => run(() => recordDesignPayment(project.id, dc.id, stage, due - paid, method), `${label} payment recorded`)}>
+                      <Text style={[s.link, { marginTop: 8 }]}>Record {whole(due - paid)} payment</Text>
+                    </Pressable>
+                  </>
+                )}
+              </View>
+            );
+          })}
+          <View style={s.card}>
+            <Text style={s.cardTitle}>Additional design invoice</Text>
+            <Text style={s.muted}>Extra design work billed separately. The designer earns 60% once it's paid.</Text>
+            <View style={s.row}>
+              <TextInput style={s.input} keyboardType="numeric" value={extra} onChangeText={setExtra} placeholder="Amount paid ($)" placeholderTextColor={theme.textMuted} />
+              <Pressable style={[s.button, { marginTop: 0 }]} onPress={() => Number(extra) > 0 && run(async () => { await recordDesignPayment(project.id, dc.id, "additional", Math.round(Number(extra) * 100), method); setExtra(""); }, "Additional design payment recorded")}>
+                <Text style={s.buttonText}>Record payment</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      )}
+      <View style={s.card}>
+        <Text style={s.cardTitle}>Planting plan</Text>
+        <Text style={s.muted}>When the planting plan is delivered, the designer earns a flat $350.</Text>
+        {designerChips}
+        <Pressable style={s.button} onPress={() => designer ? run(() => plantingPlanDelivered(project.id, designer), "Planting plan payout queued ($350)") : setProblem("Choose the designer.")}>
+          <Text style={s.buttonText}>Planting plan delivered</Text>
+        </Pressable>
+      </View>
     </View>
   );
 }

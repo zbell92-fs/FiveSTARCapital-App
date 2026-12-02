@@ -21,7 +21,7 @@ import { NewProject } from "./src/NewProject";
 import { QuoteBuilder } from "./src/QuoteBuilder";
 import { SignPage } from "./src/SignPage";
 import { ProjectField, type FieldTab } from "./src/ProjectField";
-import { PayoutsPage, ProjectMoneyTab } from "./src/Money";
+import { DesignTab, PayoutsPage, ProjectMoneyTab } from "./src/Money";
 import { PriceBookPage, SubsPage, TeamPage } from "./src/Admin";
 import { LeadsPage } from "./src/Leads";
 import { Platform } from "react-native";
@@ -374,7 +374,7 @@ function ProjectTable({ projects, s, onOpen, onRefresh, onNew }:
 
 function ProjectDetail({ project, s, wide, canEdit, subs, onBack, onNewCO, onQuote, onChanged }: { project: ProjectView; s: S; wide: boolean; canEdit: boolean; subs: SubOption[]; onBack: () => void; onNewCO: () => void; onQuote: () => void; onChanged: () => void }) {
   const c = COMPANIES[project.company];
-  const [tab, setTab] = useState<"overview" | "ledger" | "money" | "subs" | "cos" | FieldTab>(wide ? "ledger" : "overview");
+  const [tab, setTab] = useState<"overview" | "ledger" | "money" | "design" | "subs" | "cos" | FieldTab>(wide ? "ledger" : "overview");
   const signedCOs = project.changeOrders.filter((co) => co.signed);
   const subName = Object.fromEntries(project.subs.map((x) => [x.id, x.name]));
   const ledger = projectLedger(
@@ -386,7 +386,7 @@ function ProjectDetail({ project, s, wide, canEdit, subs, onBack, onNewCO, onQuo
   const unsigned = project.subs.filter((x) => !x.signed).length;
   const tabs: [typeof tab, string][] = [
     ...(wide ? [] : [["overview", "Overview"]] as [typeof tab, string][]),
-    ["ledger", "Ledger"], ["money", "Money"], ["subs", `Subs ${project.subs.length}`], ["cos", wide ? `Change orders ${project.changeOrders.length}` : `COs ${project.changeOrders.length}`],
+    ["ledger", "Ledger"], ["money", "Money"], ["design", "Design"], ["subs", `Subs ${project.subs.length}`], ["cos", wide ? `Change orders ${project.changeOrders.length}` : `COs ${project.changeOrders.length}`],
     ["schedule", "Schedule"], ["field", "Field log"], ["punch", "Punch list"], ["permits", "Permits"], ["warranty", "Warranty"]];
   const activeTab = wide && tab === "overview" ? "ledger" : tab;
 
@@ -419,6 +419,7 @@ function ProjectDetail({ project, s, wide, canEdit, subs, onBack, onNewCO, onQuo
   const isField = ["schedule", "field", "punch", "permits", "warranty"].includes(activeTab);
   const tabContent = (
     <>
+      {activeTab === "design" && <DesignTab s={s} project={project} canEdit={canEdit} company={project.company} />}
       {activeTab === "money" && <ProjectMoneyTab s={s} project={project} canEdit={canEdit} onChanged={onChanged} />}
       {isField && <ProjectField s={s} project={project} subs={subs} canEdit={canEdit} tab={activeTab as FieldTab} onNewCO={onNewCO} />}
       {activeTab === "overview" && (

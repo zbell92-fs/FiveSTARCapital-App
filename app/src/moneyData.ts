@@ -59,3 +59,26 @@ export const releaseBonuses = async (): Promise<number> => must(await supabase.r
 export const createClawback = async (profileId: string, projectId: string, amount: number, note: string) => {
   must(await supabase.rpc("create_clawback", { p_profile: profileId, p_project: projectId, p_amount: amount, p_note: note }));
 };
+
+// ------------------------------------------------------------------ design contracts
+
+export interface DesignContract { id: string; designerId?: string; price: number; status: string; paid: Record<string, number> }
+
+export async function loadDesign(projectId: string): Promise<DesignContract | null> {
+  const r = must(await supabase.from("design_contracts").select("id, designer_id, price, status").eq("project_id", projectId).maybeSingle()) as Row | null;
+  if (!r) return null;
+  const pays = must(await supabase.from("client_payments").select("design_stage, amount").eq("design_contract_id", r.id)) as Row[];
+  const paid: Record<string, number> = {};
+  for (const p of pays) paid[p.design_stage] = (paid[p.design_stage] ?? 0) + Number(p.amount);
+  return { id: r.id, designerId: r.designer_id ?? undefined, price: Number(r.price), status: r.status, paid };
+}
+export async function createDesign(projectId: string, designerId: string, price: number) {
+  const { data } = await supabase.auth.getUser();
+  must(await supabase.from("design_contracts").insert({ project_id: projectId, designer_id: designerId, price, created_by: data.user?.id }));
+}
+export async function recordDesignPayment(projectId: string, designId: string, stage: "deposit" | "concept" | "final" | "additional", amount: number, method: string) {
+  must(await supabase.from("client_payments").insert({ project_id: projectId, design_contract_id: designId, design_stage: stage, amount, method }));
+}
+export async function plantingPlanDelivered(projectId: string, designerId: string) {
+  must(await supabase.rpc("planting_plan_delivered", { p_project: projectId, p_designer: designerId }));
+}

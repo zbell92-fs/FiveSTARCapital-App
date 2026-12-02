@@ -474,3 +474,23 @@ do $$ declare qid uuid; pid uuid; begin
   assert (select won_value from lead_source_stats where source = 'Referral' and company_id = '11111111-0000-0000-0000-000000000001') = 200000, 'source stats won value';
 end $$;
 \echo 'LEAD CHECKS PASSED'
+
+-- 21. Design contract: $3,000 design -> stages $300/$1,500/$1,200; designer $900+$900, salesperson $300+$300.
+do $$ declare dc uuid; pid uuid; begin
+  select id into pid from projects where client_id = '55555555-0000-0000-0000-000000000077';  -- FiveSTAR, TJ sells
+  insert into design_contracts (project_id, designer_id, price) values (pid, '22222222-0000-0000-0000-000000000014', 300000) returning id into dc;
+  insert into client_payments (project_id, design_contract_id, design_stage, amount, method) values (pid, dc, 'deposit', 30000, 'card');
+  assert not exists (select 1 from payouts where source_key like format('design:%s:%%', dc)), 'deposit pays no one';
+  insert into client_payments (project_id, design_contract_id, design_stage, amount, method) values (pid, dc, 'concept', 150000, 'card');
+  assert (select amount from payouts where source_key = format('design:%s:concept', dc)) = 90000, 'designer concept half wrong';
+  assert (select amount from payouts where source_key = format('designsales:%s:concept', dc)) = 30000, 'sales concept half wrong';
+  insert into client_payments (project_id, design_contract_id, design_stage, amount, method) values (pid, dc, 'final', 120000, 'check');
+  assert (select amount from payouts where source_key = format('design:%s:final', dc)) = 90000, 'designer final half wrong';
+  assert (select status from design_contracts where id = dc) = 'complete', 'design should complete';
+  insert into client_payments (project_id, design_contract_id, design_stage, amount, method) values (pid, dc, 'additional', 50000, 'card');
+  assert exists (select 1 from payouts where kind = 'design_payout' and trigger = 'additional_design' and amount = 30000), 'additional design 60% wrong';
+  perform planting_plan_delivered(pid, '22222222-0000-0000-0000-000000000014');
+  perform planting_plan_delivered(pid, '22222222-0000-0000-0000-000000000014');
+  assert (select count(*) from payouts where source_key = format('plant:%s', pid) and amount = 35000) = 1, 'planting plan $350 once';
+end $$;
+\echo 'DESIGN CHECKS PASSED'

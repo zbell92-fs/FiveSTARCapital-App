@@ -307,7 +307,7 @@ export async function loadClients(): Promise<ClientOption[]> {
 export async function loadCompanyStaff(company: CompanySlug): Promise<StaffOption[]> {
   const { data, error } = await supabase.from("memberships")
     .select("role, profile:profiles(id, full_name, active), company:companies!inner(slug)")
-    .eq("company.slug", company).in("role", ["salesperson", "pm"]);
+    .eq("company.slug", company).in("role", ["salesperson", "pm", "designer"]);
   if (error) throw new Error(error.message);
   return (data ?? []).filter((r: Row) => r.profile?.active !== false)
     .map((r: Row) => ({ id: r.profile.id, name: r.profile.full_name, role: r.role }))

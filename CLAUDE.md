@@ -69,7 +69,8 @@ Planning docs (source of truth for business rules):
   + co_bonus pending_trigger (released by release_month_end_bonuses); PM closing 1% when projects.completed_at set.
 - payouts.source_key makes every automatic payout idempotent. Flow functions: okay_payout (job's PM),
   approve_payout / mark_payout_paid / create_clawback (admins). Unsigned sub contract blocks approval.
-- Design contract payouts (60/20, planting plan $350, additional design) are NOT automated yet (no design quotes UI).
+- Design contracts (design_contracts; payments tagged design_stage): designer 60% / salesperson 20% halves at concept
+  and final payments; additional design 60%; planting_plan_delivered() $350 once per project.
 
 ## Leads
 - suggest_salesperson(company) = round robin among active salespeople with in_round_robin (Tim & Mark off by default),
