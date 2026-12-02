@@ -569,3 +569,43 @@ do $$ begin
   assert (select budget_cost from project_cost_summary s join projects p on p.id = s.project_id where p.client_id = '55555555-0000-0000-0000-000000000099') = 450000, 'budget cost';
 end $$;
 \echo 'BUILD NOW CHECKS PASSED'
+
+-- 25. Client portal
+create temp table portal_tok (t uuid);
+grant all on portal_tok to anon, authenticated;
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000006'; -- Zachary (PM)
+insert into portal_tok select create_portal_link('77777777-0000-0000-0000-000000000001'::uuid);
+do $$ begin
+  assert (select create_portal_link('77777777-0000-0000-0000-000000000001'::uuid)) = (select t from portal_tok), 'portal link should be reused';
+end $$;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000010'; -- Paul (designer, not on the job) can't
+do $$ begin
+  begin perform create_portal_link('77777777-0000-0000-0000-000000000001'::uuid); raise exception 'outsider made portal link';
+  exception when raise_exception then if sqlerrm not like '%can''t share%' then raise; end if; end;
+end $$;
+reset role;
+set role anon;
+do $$ declare v jsonb; begin
+  v := get_client_portal((select t from portal_tok));
+  assert v ? 'balance' and v ? 'scope' and v ? 'milestones', 'portal data missing';
+  assert v::text not like '%unit_cost%' and v::text not like '%payee%' and v::text not like '%subcontractor%', 'portal must not show cost or subs';
+  assert (get_client_portal(gen_random_uuid())) ? 'error', 'random token should fail';
+  perform portal_request((select t from portal_tok), 'message', 'When does the concrete go in?');
+  perform portal_request((select t from portal_tok), 'punch', 'Sprinkler head by the gate is tilted');
+  begin perform portal_request((select t from portal_tok), 'warranty', 'Plant died', null); raise exception 'warranty without category accepted';
+  exception when raise_exception then if sqlerrm not like '%Pick what%' then raise; end if; end;
+  begin perform count(*) from portal_requests; raise exception 'anon read portal_requests';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+do $$ begin
+  assert (select count(*) from tasks where source = 'portal' and assignee_id = '22222222-0000-0000-0000-000000000006') = 2, 'PM should get 2 portal tasks';
+  assert exists (select 1 from punch_items where added_by_client and description like 'Sprinkler head%'), 'client punch item missing';
+end $$;
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000006';
+select revoke_portal_links('77777777-0000-0000-0000-000000000001'::uuid);
+reset role;
+do $$ begin assert (get_client_portal((select t from portal_tok))) ? 'error', 'revoked link should fail'; end $$;
+\echo 'CLIENT PORTAL CHECKS PASSED'

@@ -20,6 +20,7 @@ import { Home } from "./src/Home";
 import { NewProject } from "./src/NewProject";
 import { QuoteBuilder } from "./src/QuoteBuilder";
 import { SignPage } from "./src/SignPage";
+import { PortalPage, PortalShare } from "./src/Portal";
 import { ProjectField, type FieldTab } from "./src/ProjectField";
 import { DesignTab, PayoutsPage, ProjectMoneyTab } from "./src/Money";
 import { PriceBookPage, SubsPage, TeamPage } from "./src/Admin";
@@ -48,11 +49,14 @@ async function writePrefs(p: { company: CompanySlug; dark: boolean }) {
   try { await AsyncStorage.setItem(PREFS_KEY, JSON.stringify(p)); } catch { /* ignore */ }
 }
 
-const signToken = Platform.OS === "web" && typeof window !== "undefined"
-  ? window.location.pathname.match(/^\/sign\/([0-9a-f-]{36})$/i)?.[1] : undefined;
+const path = Platform.OS === "web" && typeof window !== "undefined" ? window.location.pathname : "";
+const signToken = path.match(/^\/sign\/([0-9a-f-]{36})$/i)?.[1];
+const portalToken = path.match(/^\/portal\/([0-9a-f-]{36})$/i)?.[1];
 
 export default function Root() {
-  return signToken ? <SignPage token={signToken} /> : <App />;
+  if (signToken) return <SignPage token={signToken} />;
+  if (portalToken) return <PortalPage token={portalToken} />;
+  return <App />;
 }
 
 function App() {
@@ -554,6 +558,7 @@ function ProjectDetail({ project, s, wide, canEdit, subs, onBack, onNewCO, onQuo
               </View>
             ))}
             {warning}
+            <PortalShare s={s} projectId={project.id} canEdit={canEdit} />
           </View>
         </View>
       </View>
@@ -569,6 +574,7 @@ function ProjectDetail({ project, s, wide, canEdit, subs, onBack, onNewCO, onQuo
       <Pressable style={[s.button, s.buttonGhost]} onPress={onQuote}>
         <Text style={s.buttonGhostText}>{project.rawStatus === "quoting" ? "Build quote" : "View quote"}</Text>
       </Pressable>
+      <PortalShare s={s} projectId={project.id} canEdit={canEdit} />
       {tabBar}
       {tabContent}
     </View>

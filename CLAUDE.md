@@ -56,7 +56,7 @@ Planning docs (source of truth for business rules):
 - Always run `scripts/test-db.sh` before applying a migration live.
 - Every table has row-level security; anon has no table grants. Cost/price line detail is staff-only;
   client and sub portals must read trimmed data through server functions.
-- Signing: staff call create_sign_request(type, id) -> token; public page /sign/<token> (no login) uses the only two
+- Signing: staff call create_sign_request(type, id) -> token; public page /sign/<token> (no login) uses two
   anon-callable functions, get_sign_request (subs see COST only, clients see PRICE only) and sign_document
   (typed name + agree, records signatures row with IP/user agent, updates sub_contracts / change_orders).
   Links expire after 30 days. Quotes are sold via mark_quote_sold (one transaction; builds sub contracts).
@@ -84,6 +84,16 @@ Planning docs (source of truth for business rules):
   (5-day cancellation notice when the client is 65+).
 - Storage bucket project-files (private, 25 MB): <project_id>/<photos|receipts|documents>/<file>; read/add follow
   can_see_project, receipts staff-only, delete admin-only. App uses signed URLs (app/src/filesData.ts).
+
+## Client portal (supabase/migrations/20261205000000_client_portal.sql, app/src/Portal.tsx)
+- Staff: create_portal_link(project) -> token (reused while active, 2-year expiry), revoke_portal_links(project).
+  Share box sits in the project page's right rail (phone: under View quote); shows when the client last opened it.
+- Public page /portal/<token>, no login. Anon-callable: get_client_portal (PRICE only: contract scope, signed/pending COs
+  with their sign links, payment schedule, payments, balance, schedule without sub names, punch list, warranty dates)
+  and portal_request (message / punch item / warranty request; max 20 per link per day). Requests are stored in
+  portal_requests and become tasks for the PM; warranty after 90 days, or no PM, goes to owner_task_recipients (Tim).
+- The anon-callable set is now exactly: get_sign_request, sign_document, get_client_portal, portal_request.
+- Not yet in the portal: photos (needs signed URLs from an Edge Function), online payment (Stripe), auto-sent emails.
 
 ## Leads
 - suggest_salesperson(company) = round robin among active salespeople with in_round_robin (Tim & Mark off by default),
