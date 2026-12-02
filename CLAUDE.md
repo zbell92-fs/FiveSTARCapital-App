@@ -72,6 +72,9 @@ Planning docs (source of truth for business rules):
   Capital = gold #b8862b (gold carries dark text for contrast). Light/dark mode toggle, saved per device.
   Tokens live in `app/src/theme.ts`; screens must use theme tokens, never hard-coded colors.
 - People who work for only one company never see the switcher.
+- Responsive: width >= 1000 uses the desktop shell (left sidebar with brand block + company switch + nav,
+  framed content panel, projects as a searchable table, project page = main column + right properties rail);
+  narrower screens use the phone layout (branded header, cards, pill tabs). References: Programa, folk, Clerk.
 - Inspiration: yum.design (UI search engine; connected as a claude.ai connector "UI Designs", free = 20 searches/day).
   Direction drawn from Linear, Shopify, Airtable and Wallet screens: neutral cool-gray (light) / charcoal (dark)
   backgrounds, big bold titles with tight letter spacing, pill tabs and pill buttons, 20px rounded cards with

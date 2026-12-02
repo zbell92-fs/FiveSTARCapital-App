@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
@@ -43,6 +43,8 @@ export default function App() {
   const [dark, setDark] = useState(false);
   const [screen, setScreen] = useState<Screen>({ name: "projects" });
 
+  const { width } = useWindowDimensions();
+  const wide = width >= 1000; // desktop layout
   const theme = useMemo(() => makeTheme(company, dark), [company, dark]);
   const s = useMemo(() => makeStyles(theme), [theme]);
   const available: CompanySlug[] = me?.companies ?? ["fivestar", "capital"];
@@ -92,6 +94,82 @@ export default function App() {
   const project = "id" in screen ? projects.find((p) => p.id === screen.id) : undefined;
   const switchCompany = (c: CompanySlug) => { setCompany(c); setScreen({ name: "projects" }); };
 
+  const signOut = () => (mode === "sample" ? setMode("signedOut") : supabase.auth.signOut());
+  const content = (
+    <>
+      {error && <Text style={[s.badge, s.warn]}>Couldn't load data: {error}</Text>}
+      {screen.name === "projects" && (wide
+        ? <ProjectTable projects={projects.filter((p) => p.company === company)} s={s}
+            onOpen={(id) => setScreen({ name: "project", id })} onRefresh={mode === "live" ? loadLive : undefined} />
+        : <ProjectList projects={projects.filter((p) => p.company === company)} s={s}
+            onOpen={(id) => setScreen({ name: "project", id })} onRefresh={mode === "live" ? loadLive : undefined} />)}
+      {screen.name === "project" && project && (
+        <ProjectDetail project={project} s={s} wide={wide} onBack={() => setScreen({ name: "projects" })}
+          onNewCO={() => setScreen({ name: "changeOrder", id: project.id })} />
+      )}
+      {screen.name === "changeOrder" && project && (
+        <View style={wide ? { maxWidth: 760 } : undefined}>
+          <ChangeOrderBuilder project={project} priceBook={priceBook} s={s}
+            onBack={() => setScreen({ name: "project", id: project.id })} />
+        </View>
+      )}
+    </>
+  );
+  const sampleBanner = mode === "sample" && (
+    <View style={s.sampleBanner}><Text style={s.sampleText}>Preview with SAMPLE data. Sign in to see the live database.</Text></View>
+  );
+
+  if (wide) {
+    const nav: [string, boolean][] = [["Projects", true], ["Leads", false], ["Change orders", false], ["Payouts", false],
+      ["Subcontractors", false], ["Price book", false], ["Reports", false]];
+    return (
+      <ThemeContext.Provider value={theme}>
+        <StatusBar style={dark ? "light" : "dark"} />
+        <View style={s.desk}>
+          <View style={s.sidebar}>
+            <View style={s.brandBlock}>
+              <Text style={s.brandName}>{COMPANIES[company].name}</Text>
+              <Text style={s.brandSub}>CSLB #{COMPANIES[company].license}</Text>
+              {available.length > 1 && (
+                <View style={[s.segment, { marginTop: 14 }]}>
+                  {available.map((c) => (
+                    <Pressable key={c} onPress={() => switchCompany(c)} style={[s.segmentBtn, company === c && s.segmentBtnOn]}>
+                      <Text style={[s.segmentText, company === c && s.segmentTextOn]}>{COMPANIES[c].name.split(" ")[0]}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              )}
+            </View>
+            {nav.map(([label, live]) => (
+              <Pressable key={label} disabled={!live} onPress={() => setScreen({ name: "projects" })}
+                style={[s.navRow, live && s.navRowOn]}>
+                <Text style={[s.navText, live && s.navTextOn, !live && { opacity: 0.55 }]}>{label}</Text>
+                {!live && <Text style={s.soon}>soon</Text>}
+              </Pressable>
+            ))}
+            <View style={{ flex: 1 }} />
+            <Pressable onPress={() => setDark(!dark)} style={s.navRow} accessibilityLabel="Toggle dark mode">
+              <Text style={s.navText}>{dark ? "☀  Light mode" : "☾  Dark mode"}</Text>
+            </Pressable>
+            <View style={s.userRow}>
+              <View style={s.avatar}><Text style={s.avatarText}>{(me?.name ?? "S").slice(0, 1)}</Text></View>
+              <View style={{ flex: 1 }}>
+                <Text style={s.navTextOn} numberOfLines={1}>{me?.name ?? "Sample preview"}</Text>
+                <Pressable onPress={signOut}><Text style={s.link}>{me ? "Sign out" : "Sign in"}</Text></Pressable>
+              </View>
+            </View>
+          </View>
+          <View style={s.deskMain}>
+            <View style={s.deskPanel}>
+              {sampleBanner}
+              <ScrollView contentContainerStyle={s.deskBody}>{content}</ScrollView>
+            </View>
+          </View>
+        </View>
+      </ThemeContext.Provider>
+    );
+  }
+
   return (
     <ThemeContext.Provider value={theme}>
       <SafeAreaView style={[s.root, { backgroundColor: theme.header }]}>
@@ -106,7 +184,7 @@ export default function App() {
               <Pressable onPress={() => setDark(!dark)} style={s.iconBtn} accessibilityLabel="Toggle dark mode">
                 <Text style={s.iconBtnText}>{dark ? "☀" : "☾"}</Text>
               </Pressable>
-              <Pressable onPress={() => (mode === "sample" ? setMode("signedOut") : supabase.auth.signOut())} style={s.iconBtn}>
+              <Pressable onPress={signOut} style={s.iconBtn}>
                 <Text style={s.iconBtnText}>{me ? "Sign out" : "Sign in"}</Text>
               </Pressable>
             </View>
@@ -122,24 +200,8 @@ export default function App() {
           )}
         </View>
         <View style={s.page}>
-          {mode === "sample" && (
-            <View style={s.sampleBanner}><Text style={s.sampleText}>Preview with SAMPLE data. Sign in to see the live database.</Text></View>
-          )}
-          <ScrollView contentContainerStyle={s.body}>
-            {error && <Text style={[s.badge, s.warn]}>Couldn't load data: {error}</Text>}
-            {screen.name === "projects" && (
-              <ProjectList projects={projects.filter((p) => p.company === company)} s={s}
-                onOpen={(id) => setScreen({ name: "project", id })} onRefresh={mode === "live" ? loadLive : undefined} />
-            )}
-            {screen.name === "project" && project && (
-              <ProjectDetail project={project} s={s} onBack={() => setScreen({ name: "projects" })}
-                onNewCO={() => setScreen({ name: "changeOrder", id: project.id })} />
-            )}
-            {screen.name === "changeOrder" && project && (
-              <ChangeOrderBuilder project={project} priceBook={priceBook} s={s}
-                onBack={() => setScreen({ name: "project", id: project.id })} />
-            )}
-          </ScrollView>
+          {sampleBanner}
+          <ScrollView contentContainerStyle={s.body}>{content}</ScrollView>
         </View>
       </SafeAreaView>
     </ThemeContext.Provider>
@@ -179,9 +241,56 @@ function ProjectList({ projects, s, onOpen, onRefresh }:
   );
 }
 
-function ProjectDetail({ project, s, onBack, onNewCO }: { project: ProjectView; s: S; onBack: () => void; onNewCO: () => void }) {
+function ProjectTable({ projects, s, onOpen, onRefresh }:
+  { projects: ProjectView[]; s: S; onOpen: (id: string) => void; onRefresh?: () => void }) {
+  const [query, setQuery] = useState("");
+  const theme = useTheme();
+  const shown = projects.filter((p) => `${p.client} ${p.name} ${p.city} ${p.salesperson} ${p.pm}`.toLowerCase().includes(query.toLowerCase()));
+  const cols: [string, number, "left" | "right"][] = [["Client · project", 2.4, "left"], ["Status", 1.3, "left"], ["Sales", 1.2, "left"],
+    ["PM", 1.2, "left"], ["Contract", 1, "right"], ["Balance", 1, "right"], ["Cost", 0.7, "right"]];
+  return (
+    <View>
+      <View style={s.titleRow}>
+        <Text style={s.title}>Projects</Text>
+        <View style={[s.row, { alignItems: "center" }]}>
+          <TextInput style={s.search} placeholder="Search projects"
+            placeholderTextColor={theme.textMuted} value={query} onChangeText={setQuery} />
+          {onRefresh && <Pressable onPress={onRefresh} style={[s.button, s.buttonGhost, { marginTop: 0 }]}><Text style={s.buttonGhostText}>Refresh</Text></Pressable>}
+        </View>
+      </View>
+      <Text style={[s.muted, { marginBottom: 16 }]}>{shown.length} project{shown.length === 1 ? "" : "s"}</Text>
+      <View style={s.table}>
+        <View style={[s.tr, s.thRow]}>
+          {cols.map(([label, flex, align]) => <Text key={label} style={[s.th, { flex, textAlign: align }]}>{label}</Text>)}
+        </View>
+        {shown.length === 0 && <Text style={[s.muted, { padding: 16 }]}>No projects match.</Text>}
+        {shown.map((p) => {
+          const t = totals(p.lines);
+          const paid = p.payments.reduce((a, b) => a + b, 0);
+          const cos = p.changeOrders.filter((c) => c.signed).reduce((a, c) => a + c.price, 0);
+          return (
+            <Pressable key={p.id} onPress={() => onOpen(p.id)} style={({ hovered }: any) => [s.tr, hovered && s.trHover]}>
+              <View style={{ flex: 2.4 }}>
+                <Text style={s.tdStrong} numberOfLines={1}>{p.client}</Text>
+                <Text style={s.tdMuted} numberOfLines={1}>{p.name}{p.city ? ` · ${p.city}` : ""}</Text>
+              </View>
+              <View style={{ flex: 1.3, alignItems: "flex-start" }}><Text style={s.statusPill} numberOfLines={1}>{p.status}</Text></View>
+              <Text style={[s.td, { flex: 1.2 }]} numberOfLines={1}>{p.salesperson}</Text>
+              <Text style={[s.td, { flex: 1.2 }]} numberOfLines={1}>{p.pm}</Text>
+              <Text style={[s.td, { flex: 1, textAlign: "right" }]}>{whole(t.price + cos)}</Text>
+              <Text style={[s.tdStrong, { flex: 1, textAlign: "right" }]}>{whole(t.price + cos - paid)}</Text>
+              <Text style={[s.td, { flex: 0.7, textAlign: "right" }]}>{p.subs.length ? pct(t.costPct) : "–"}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+function ProjectDetail({ project, s, wide, onBack, onNewCO }: { project: ProjectView; s: S; wide: boolean; onBack: () => void; onNewCO: () => void }) {
   const c = COMPANIES[project.company];
-  const [tab, setTab] = useState<"overview" | "ledger" | "subs" | "cos">("overview");
+  const [tab, setTab] = useState<"overview" | "ledger" | "subs" | "cos">(wide ? "ledger" : "overview");
   const signedCOs = project.changeOrders.filter((co) => co.signed);
   const subName = Object.fromEntries(project.subs.map((x) => [x.id, x.name]));
   const ledger = projectLedger(
@@ -191,34 +300,44 @@ function ProjectDetail({ project, s, onBack, onNewCO }: { project: ProjectView; 
     }])),
   );
   const unsigned = project.subs.filter((x) => !x.signed).length;
-  const tabs: [typeof tab, string][] = [["overview", "Overview"], ["ledger", "Ledger"], ["subs", `Subs ${project.subs.length}`], ["cos", `COs ${project.changeOrders.length}`]];
+  const tabs: [typeof tab, string][] = [
+    ...(wide ? [] : [["overview", "Overview"]] as [typeof tab, string][]),
+    ["ledger", "Ledger"], ["subs", `Subs ${project.subs.length}`], ["cos", wide ? `Change orders ${project.changeOrders.length}` : `COs ${project.changeOrders.length}`]];
+  const activeTab = wide && tab === "overview" ? "ledger" : tab;
 
-  return (
-    <View>
-      <Pressable onPress={onBack} style={s.backBtn}><Text style={s.backText}>‹</Text></Pressable>
-      <Text style={s.eyebrow}>{c.name} · #{project.id.slice(0, 6).toUpperCase()}</Text>
-      <Text style={s.title}>{project.client}</Text>
-      <Text style={s.muted}>{project.name}{project.city ? ` · ${project.city}` : ""}</Text>
+  const hero = (
+    <View style={[s.hero, wide && { flex: 1.4, marginBottom: 0 }]}>
+      <Text style={s.heroLabel}>Balance due</Text>
+      <Text style={s.heroValue} numberOfLines={1} adjustsFontSizeToFit>{whole(ledger.client.balance)}</Text>
+      <Text style={s.heroSub}>of {whole(ledger.client.revised)} · paid {whole(ledger.client.paid)}</Text>
+    </View>
+  );
+  const stats = (
+    <>
+      <Stat s={s} label="Gross profit" value={whole(ledger.grossProfit)} />
+      <Stat s={s} label="Job cost" value={project.subs.length ? pct(ledger.costPct) : "–"} />
+    </>
+  );
+  const warning = unsigned > 0 && (
+    <Text style={[s.badge, s.warn]}>{unsigned} sub contract{unsigned > 1 ? "s" : ""} not signed: payments on hold</Text>
+  );
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.tabs}>
-        {tabs.map(([key, label]) => (
-          <Pressable key={key} onPress={() => setTab(key)} style={[s.tab, tab === key && s.tabOn]}>
-            <Text style={[s.tabText, tab === key && s.tabTextOn]}>{label}</Text>
-          </Pressable>
-        ))}
-      </ScrollView>
+  const tabBar = (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.tabs}>
+      {tabs.map(([key, label]) => (
+        <Pressable key={key} onPress={() => setTab(key)} style={[s.tab, activeTab === key && s.tabOn]}>
+          <Text style={[s.tabText, activeTab === key && s.tabTextOn]}>{label}</Text>
+        </Pressable>
+      ))}
+    </ScrollView>
+  );
 
-      {tab === "overview" && (
+  const tabContent = (
+    <>
+      {activeTab === "overview" && (
         <View>
-          <View style={s.hero}>
-            <Text style={s.heroLabel}>Balance due</Text>
-            <Text style={s.heroValue} numberOfLines={1} adjustsFontSizeToFit>{whole(ledger.client.balance)}</Text>
-            <Text style={s.heroSub}>of {whole(ledger.client.revised)} · paid {whole(ledger.client.paid)}</Text>
-          </View>
-          <View style={s.statRow}>
-            <Stat s={s} label="Gross profit" value={whole(ledger.grossProfit)} />
-            <Stat s={s} label="Job cost" value={project.subs.length ? pct(ledger.costPct) : "–"} />
-          </View>
+          {hero}
+          <View style={s.statRow}>{stats}</View>
           <Text style={s.h2}>Details</Text>
           <View style={s.rowWrap}>
             <Text style={s.prop}>● {project.status}</Text>
@@ -226,22 +345,22 @@ function ProjectDetail({ project, s, onBack, onNewCO }: { project: ProjectView; 
             <Text style={s.prop}>PM · {project.pm}</Text>
             <Text style={s.prop}>CSLB #{c.license}</Text>
           </View>
-          {unsigned > 0 && <Text style={[s.badge, s.warn]}>{unsigned} sub contract{unsigned > 1 ? "s" : ""} not signed: payments on hold</Text>}
+          {warning}
         </View>
       )}
-
-      {tab === "ledger" && (
-        <View style={{ marginTop: 4 }}>
-          <LedgerCard s={s} name="Client" row={ledger.client} />
-          {Object.entries(ledger.subs).map(([id, r]) => <LedgerCard key={id} s={s} name={subName[id] ?? id} row={r} />)}
+      {activeTab === "ledger" && (
+        <View style={wide ? s.gridTwo : { marginTop: 4 }}>
+          <View style={wide && s.gridItem}><LedgerCard s={s} name="Client" row={ledger.client} /></View>
+          {Object.entries(ledger.subs).map(([id, r]) => (
+            <View key={id} style={wide && s.gridItem}><LedgerCard s={s} name={subName[id] ?? id} row={r} /></View>
+          ))}
         </View>
       )}
-
-      {tab === "subs" && (
-        <View style={{ marginTop: 4 }}>
+      {activeTab === "subs" && (
+        <View style={wide ? s.gridTwo : { marginTop: 4 }}>
           {project.subs.length === 0 && <Text style={s.muted}>No subs assigned yet.</Text>}
           {project.subs.map((sc) => (
-            <View key={sc.id} style={s.card}>
+            <View key={sc.id} style={[s.card, wide && s.gridItem]}>
               <View style={s.titleRow}>
                 <Text style={s.cardTitle}>{sc.name}</Text>
                 <Text style={s.money}>{whole(sc.total)}</Text>
@@ -255,8 +374,7 @@ function ProjectDetail({ project, s, onBack, onNewCO }: { project: ProjectView; 
           ))}
         </View>
       )}
-
-      {tab === "cos" && (
+      {activeTab === "cos" && (
         <View style={{ marginTop: 4 }}>
           {project.changeOrders.length === 0 && <Text style={s.muted}>No change orders yet.</Text>}
           {project.changeOrders.map((co) => (
@@ -265,9 +383,54 @@ function ProjectDetail({ project, s, onBack, onNewCO }: { project: ProjectView; 
               <Text style={[s.badge, { marginTop: 0 }, co.signed ? s.good : s.notice]}>{whole(co.price)} · {co.signed ? "Signed" : "Pending"}</Text>
             </View>
           ))}
-          <Pressable style={s.button} onPress={onNewCO}><Text style={s.buttonText}>+ New change order</Text></Pressable>
+          {!wide && <Pressable style={s.button} onPress={onNewCO}><Text style={s.buttonText}>+ New change order</Text></Pressable>}
         </View>
       )}
+    </>
+  );
+
+  if (wide) {
+    const props: [string, string][] = [["Status", project.status], ["Salesperson", project.salesperson], ["Project manager", project.pm],
+      ["Location", project.city || "–"], ["Company", c.name], ["CSLB license", `#${c.license}`]];
+    return (
+      <View>
+        <Pressable onPress={onBack}><Text style={s.crumb}>‹ Projects</Text></Pressable>
+        <View style={[s.titleRow, { alignItems: "flex-end", marginTop: 6 }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={s.title}>{project.client}</Text>
+            <Text style={s.muted}>{project.name}{project.city ? ` · ${project.city}` : ""}</Text>
+          </View>
+          <Pressable style={[s.button, { marginTop: 0 }]} onPress={onNewCO}><Text style={s.buttonText}>+ New change order</Text></Pressable>
+        </View>
+        <View style={s.hairline} />
+        <View style={s.twoCol}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <View style={[s.row, { gap: 12, marginVertical: 0 }]}>{hero}{stats}</View>
+            {tabBar}
+            {tabContent}
+          </View>
+          <View style={s.rail}>
+            {props.map(([label, value]) => (
+              <View key={label} style={s.railItem}>
+                <Text style={s.statLabel}>{label}</Text>
+                <Text style={s.railValue}>{value}</Text>
+              </View>
+            ))}
+            {warning}
+          </View>
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <View>
+      <Pressable onPress={onBack} style={s.backBtn}><Text style={s.backText}>‹</Text></Pressable>
+      <Text style={s.eyebrow}>{c.name} · #{project.id.slice(0, 6).toUpperCase()}</Text>
+      <Text style={s.title}>{project.client}</Text>
+      <Text style={s.muted}>{project.name}{project.city ? ` · ${project.city}` : ""}</Text>
+      {tabBar}
+      {tabContent}
     </View>
   );
 }
@@ -408,6 +571,39 @@ function makeStyles(t: Theme) {
     body1: { color: t.text, fontSize: 15, marginVertical: 2, flexShrink: 1 },
     muted: { color: t.textMuted, marginVertical: 2 },
     link: { color: t.primary, fontWeight: "700", marginBottom: 8 },
+    desk: { flex: 1, flexDirection: "row", backgroundColor: t.bg },
+    sidebar: { width: 248, padding: 12, gap: 2 },
+    brandBlock: { backgroundColor: t.header, borderRadius: 18, padding: 16, marginBottom: 14 },
+    brandName: { color: t.onHeader, fontSize: 17, fontWeight: "800", letterSpacing: -0.2 },
+    brandSub: { color: t.onHeader, opacity: 0.75, fontSize: 12, marginTop: 2 },
+    navRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 12, paddingVertical: 9, borderRadius: 10 },
+    navRowOn: { backgroundColor: t.surface, borderWidth: 1, borderColor: t.border },
+    navText: { color: t.textMuted, fontSize: 14, fontWeight: "500" },
+    navTextOn: { color: t.text, fontSize: 14, fontWeight: "700" },
+    soon: { fontSize: 10, color: t.textMuted, borderWidth: 1, borderColor: t.border, borderRadius: 999, paddingHorizontal: 6, paddingVertical: 1 },
+    userRow: { flexDirection: "row", alignItems: "center", gap: 10, padding: 10, marginTop: 6, borderTopWidth: 1, borderTopColor: t.border },
+    avatar: { width: 34, height: 34, borderRadius: 17, backgroundColor: t.primary, alignItems: "center", justifyContent: "center" },
+    avatarText: { color: t.onPrimary, fontWeight: "800" },
+    deskMain: { flex: 1, paddingVertical: 8, paddingRight: 8 },
+    deskPanel: { flex: 1, backgroundColor: t.surface, borderRadius: 18, borderWidth: 1, borderColor: t.border, overflow: "hidden" },
+    deskBody: { paddingHorizontal: 40, paddingVertical: 32, maxWidth: 1280, width: "100%", alignSelf: "center" },
+    table: { borderWidth: 1, borderColor: t.border, borderRadius: 16, overflow: "hidden" },
+    thRow: { backgroundColor: t.bg },
+    tr: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: t.border },
+    trHover: { backgroundColor: t.primarySoft },
+    th: { fontSize: 12, fontWeight: "700", color: t.textMuted, textTransform: "uppercase", letterSpacing: 0.6 },
+    td: { fontSize: 14, color: t.text },
+    tdStrong: { fontSize: 14, color: t.text, fontWeight: "700" },
+    tdMuted: { fontSize: 13, color: t.textMuted, marginTop: 2 },
+    search: { width: 280, backgroundColor: t.bg, color: t.text, borderWidth: 1, borderColor: t.border, borderRadius: 999, paddingHorizontal: 16, paddingVertical: 10, fontSize: 14 },
+    crumb: { color: t.textMuted, fontWeight: "600", fontSize: 14 },
+    hairline: { height: 1, backgroundColor: t.border, marginVertical: 20 },
+    twoCol: { flexDirection: "row", gap: 32, alignItems: "flex-start" },
+    rail: { width: 260, gap: 0 },
+    railItem: { paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: t.border },
+    railValue: { fontSize: 15, color: t.text, fontWeight: "600", marginTop: 3 },
+    gridTwo: { flexDirection: "row", flexWrap: "wrap", gap: 12, marginTop: 4 },
+    gridItem: { flexBasis: "48%", flexGrow: 1, minWidth: 280 },
     card: { backgroundColor: t.surface, borderRadius: 20, padding: 18, marginBottom: 12, borderWidth: 1, borderColor: t.border },
     title: { fontSize: 32, fontWeight: "800", color: t.text, letterSpacing: -0.8, marginBottom: 2 },
     eyebrow: { fontSize: 13, color: t.textMuted, fontWeight: "600", marginTop: 4 },
