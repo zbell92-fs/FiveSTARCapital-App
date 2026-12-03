@@ -1054,3 +1054,40 @@ do $$ begin
   assert (select bool_and(co_tiers::text like '%0.62%' and co_tiers::text not like '%0.61%') from commission_settings), 'CO tiers use 62%';
 end $$;
 \echo 'CO CUTOFF CHECKS PASSED'
+
+-- Bell Landscape ledger: only Zach and Tim.
+insert into payouts (company_id, kind, payee_profile_id, amount, status, paid_at, check_number, note)
+values ('11111111-0000-0000-0000-000000000001', 'pm_commission', '22222222-0000-0000-0000-000000000006', 123400, 'paid', now(), '5001', 'bell test');
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000006';
+do $$ begin
+  assert (select count(*) from my_bell_ledgers()) = 1, 'Zach sees his ledger';
+  assert (select count(*) from bell_payments('22222222-0000-0000-0000-000000000006') where check_number = '5001') = 1, 'Zach sees his payments';
+  insert into bell_ledger_entries (profile_id, kind, entry_date, amount, note) values ('22222222-0000-0000-0000-000000000006', 'bonus', current_date, 50000, 'Q4 bonus');
+  perform set_bell_ledger('22222222-0000-0000-0000-000000000006', 600000, null, null, null);
+  assert (select salary_cents from bell_ledgers where profile_id = '22222222-0000-0000-0000-000000000006') = 600000, 'Zach can set his salary';
+end $$;
+set request.jwt.claim.sub = 'aaaaaaaa-1111-1111-1111-111111111111';
+do $$ begin
+  assert (select count(*) from my_bell_ledgers()) = 1, 'Tim sees Zach''s ledger';
+  assert (select count(*) from bell_ledger_entries) = 1, 'Tim sees the entries';
+end $$;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000002';
+do $$ declare ok boolean := false; begin
+  assert (select count(*) from my_bell_ledgers()) = 0, 'Shamarie (admin) does not see it';
+  assert (select count(*) from bell_ledgers) = 0 and (select count(*) from bell_ledger_entries) = 0, 'Shamarie reads nothing';
+  begin perform bell_payments('22222222-0000-0000-0000-000000000006'); exception when others then ok := true; end;
+  assert ok, 'Shamarie cannot call bell_payments';
+  update bell_ledgers set salary_cents = 1;
+end $$;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000013';
+do $$ begin
+  assert (select count(*) from my_bell_ledgers()) = 0, 'a salesperson does not see it';
+end $$;
+reset role;
+reset request.jwt.claim.sub;
+do $$ begin
+  assert (select salary_cents from bell_ledgers where profile_id = '22222222-0000-0000-0000-000000000006') = 600000, 'Shamarie''s update did nothing';
+end $$;
+delete from bell_ledger_entries; delete from payouts where note = 'bell test';
+\echo 'BELL LEDGER CHECKS PASSED'

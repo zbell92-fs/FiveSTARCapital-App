@@ -37,6 +37,8 @@ insert into profiles (id, full_name, initials, is_contractor) values
 
 -- Tim (GM) receives owner hand-offs (assign PM & sub, flagged change orders, late warranty calls).
 update profiles set receives_owner_tasks = true where full_name = 'Tim Bell';
+-- Zachary's private Bell Landscape payback ledger (only Zach and Tim can open it).
+insert into bell_ledgers (profile_id) values ('22222222-0000-0000-0000-000000000006') on conflict do nothing;
 
 -- Roles. Shared staff get both companies.
 insert into memberships (profile_id, company_id, role)

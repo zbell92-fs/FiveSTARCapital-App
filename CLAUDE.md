@@ -122,6 +122,13 @@ Planning docs (source of truth for business rules):
 - Quote presentation ideas (public /quote page, options, good/better/best, deposit payment, view tracking):
   docs/quote-design-research.md.
 
+## Bell Landscape ledger (20261207001000_bell_ledger.sql, packages/core/src/bell.ts, app/src/BellLedger.tsx)
+- Zachary Bell's private payback ledger: Bell Landscape pays his salary + car; his Capital/FiveSTAR commission payouts (paid,
+  dated by received_at else paid_at) pay it back; whole quarter charged on day 1; surplus at quarter end = quarterly bonus;
+  shortfall carries. Bonus checks and corrections are bell_ledger_entries.
+- ONLY the ledger's person and the owner (is_owner() = receives_owner_tasks, Tim) can see it: not other admins, not office.
+  Nav entry "Bell Landscape" shows only when my_bell_ledgers() returns rows.
+
 ## Live database
 - Supabase project `fivestarcapital`, ref `vthbsuwaeapizefqipjp` (us-east-1).
 - Apply SQL with `python3 scripts/supabase-sql.py vthbsuwaeapizefqipjp <files...>` (Management API;
