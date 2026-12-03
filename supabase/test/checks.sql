@@ -928,3 +928,46 @@ do $$ declare v jsonb; begin
 end $$;
 reset role;
 \echo 'COMPANY TERMS CHECKS PASSED'
+
+-- 34. HQ dashboard, sales page, my commissions, ops meeting
+update profiles set receives_ops_recap = true, email = coalesce(email, lower(replace(full_name, ' ', '.')) || '@example.com') where full_name in ('Shamarie Tong', 'Zachary Bell');
+reset request.jwt.claim.sub;
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000002';
+do $$ declare v jsonb; n int; r record; begin
+  v := hq_summary('11111111-0000-0000-0000-000000000001');
+  assert v ? 'open_jobs' and v ? 'receivable' and v ? 'owed_subs', 'summary keys: ' || v::text;
+  select count(*) into n from hq_jobs('11111111-0000-0000-0000-000000000001');
+  assert n >= 1, 'hq jobs lists the sample job';
+  select * into r from hq_jobs('11111111-0000-0000-0000-000000000001') where status = 'sold';
+  assert r.flags is not null and 'no_job_walk' = any(r.flags), 'flags array: ' || coalesce(r.flags::text, 'none');
+  perform * from sales_report('11111111-0000-0000-0000-000000000001', '2020-01-01', '2030-12-31');
+  perform * from call_list('11111111-0000-0000-0000-000000000001');
+  perform * from stale_drafts('11111111-0000-0000-0000-000000000001');
+  perform * from sales_log('11111111-0000-0000-0000-000000000001', '2020-01-01', '2030-12-31');
+  insert into meeting_notes (project_id, body) values ('77777777-0000-0000-0000-000000000001', 'Pavers arrive Tuesday');
+  perform set_project_flags('77777777-0000-0000-0000-000000000001', true, 'Waiting on HOA', null);
+  assert (select on_hold and hold_reason = 'Waiting on HOA' and hold_on = current_date from projects where id = '77777777-0000-0000-0000-000000000001'), 'on hold';
+  assert (select flags from hq_jobs('11111111-0000-0000-0000-000000000001') where project_id = '77777777-0000-0000-0000-000000000001') is null, 'complete job not listed until ready';
+  select * into r from hq_jobs('11111111-0000-0000-0000-000000000001') where status = 'sold';
+  perform set_project_flags(r.project_id, true, 'Waiting on HOA', null);
+  select * into r from hq_jobs('11111111-0000-0000-0000-000000000001') where project_id = r.project_id;
+  assert r.flags = array['on_hold'], 'held job shows only on_hold: ' || r.flags::text;
+  perform set_project_flags('77777777-0000-0000-0000-000000000001', false, null, true);
+  assert exists (select 1 from tasks where source = 'closeout' and project_id = '77777777-0000-0000-0000-000000000001'), 'closeout task';
+  v := ops_recap('11111111-0000-0000-0000-000000000001', current_date - 7);
+  assert jsonb_array_length(v->'notes') = 1 and jsonb_array_length(v->'ready_to_close') >= 1, 'recap: ' || v::text;
+  assert jsonb_array_length(v->'recipients') >= 1, 'recap recipients';
+end $$;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000013';
+do $$ declare n int; begin
+  begin perform hq_summary('11111111-0000-0000-0000-000000000001'); assert false, 'salesperson must not see HQ';
+  exception when raise_exception then null; end;
+  assert (select count(*) from hq_jobs('11111111-0000-0000-0000-000000000001')) = 0, 'salesperson gets no HQ rows';
+  assert not exists (select 1 from sales_report('11111111-0000-0000-0000-000000000001', '2020-01-01', '2030-12-31') where profile_id <> '22222222-0000-0000-0000-000000000013'),
+    'salesperson sees only their own row';
+end $$;
+reset role;
+reset request.jwt.claim.sub;
+update projects set on_hold = false, ready_to_close = false, hold_reason = null, hold_on = null;
+\echo 'HQ DASHBOARD CHECKS PASSED'

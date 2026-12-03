@@ -28,6 +28,7 @@ import { LeadsPage } from "./src/Leads";
 import { ViewAsBanner, ViewAsPicker } from "./src/ViewAs";
 import { PhotosTab } from "./src/Photos";
 import { CostPanel, ReportsPage } from "./src/Reports";
+import { HQPage, MyCommissionsPage, SalesPage } from "./src/HQ";
 import { RequestPage } from "./src/RequestPage";
 import { Platform } from "react-native";
 import { supabase } from "./src/supabase";
@@ -35,7 +36,7 @@ import { SignIn } from "./src/SignIn";
 import { makeTheme, ThemeContext, useTheme } from "./src/theme";
 import { makeStyles, type S } from "./src/styles";
 
-type Screen = { name: "home" } | { name: "reports" } | { name: "leads" } | { name: "payouts" } | { name: "priceBook" } | { name: "subs" } | { name: "team" } | { name: "more" } | { name: "projects" } | { name: "newProject" } | { name: "project"; id: string } | { name: "changeOrder"; id: string } | { name: "quote"; id: string };
+type Screen = { name: "home" } | { name: "hq" } | { name: "sales" } | { name: "commissions" } | { name: "reports" } | { name: "leads" } | { name: "payouts" } | { name: "priceBook" } | { name: "subs" } | { name: "team" } | { name: "more" } | { name: "projects" } | { name: "newProject" } | { name: "project"; id: string } | { name: "changeOrder"; id: string } | { name: "quote"; id: string };
 type Mode = "loading" | "signedOut" | "live" | "sample";
 
 const pct = (v: number | null) => (v === null ? "–" : `${(v * 100).toFixed(1)}%`);
@@ -135,14 +136,15 @@ function App() {
   if (mode === "signedOut") return <SignIn onPreview={startSample} />;
 
   const project = "id" in screen ? projects.find((p) => p.id === screen.id) : undefined;
-  const switchCompany = (c: CompanySlug) => { setCompany(c); setScreen(["home", "reports", "leads", "payouts", "subs", "priceBook", "team", "more"].includes(screen.name) ? screen : { name: "projects" }); setToast(null); };
+  const switchCompany = (c: CompanySlug) => { setCompany(c); setScreen(["home", "hq", "sales", "commissions", "reports", "leads", "payouts", "subs", "priceBook", "team", "more"].includes(screen.name) ? screen : { name: "projects" }); setToast(null); };
 
-  const NAV: Record<string, Screen["name"]> = { Home: "home", Reports: "reports", Leads: "leads", Projects: "projects", Payouts: "payouts", Subcontractors: "subs", "Price book": "priceBook", Team: "team", More: "more" };
-  const topLevel = ["home", "reports", "leads", "payouts", "subs", "priceBook", "team", "more"];
+  const NAV: Record<string, Screen["name"]> = { Home: "home", HQ: "hq", Sales: "sales", "My commissions": "commissions", Reports: "reports", Leads: "leads", Projects: "projects", Payouts: "payouts", Subcontractors: "subs", "Price book": "priceBook", Team: "team", More: "more" };
+  const topLevel = ["home", "hq", "sales", "commissions", "reports", "leads", "payouts", "subs", "priceBook", "team", "more"];
   const go = (label: string) => setScreen({ name: NAV[label] ?? "projects" } as Screen);
   const isActive = (label: string) => (label === "Projects" ? !topLevel.includes(screen.name)
-    : label === "More" ? ["more", "subs", "priceBook", "team", "leads", "reports"].includes(screen.name) : screen.name === NAV[label]);
+    : label === "More" ? ["more", "hq", "sales", "commissions", "subs", "priceBook", "team", "leads", "reports"].includes(screen.name) : screen.name === NAV[label]);
   const isAdminUser = mode === "live" && !!me?.roles.includes("admin");
+  const seesHq = mode === "live" && !!me?.roles.some((r) => ["admin", "owner_overview", "office_support"].includes(r));
   const canViewAs = mode === "live" && (!!me?.viewingAs || isAdminUser);
   const viewAs = async (pid: string, name: string) => {
     setPicking(false);
@@ -170,6 +172,9 @@ function App() {
           onToggleTask={async (id, done) => { setTasks(tasks.map((x) => (x.id === id ? { ...x, status: done ? "done" : "open" } : x))); await setTaskDone(id, done); setTasks(await loadTasks()); }}
           onReviewCO={async (id) => { await markChangeOrderReviewed(id); await loadLive(); setToast("Change order marked reviewed"); }} />
       )}
+      {screen.name === "hq" && <HQPage s={s} company={company} wide={wide} people={people} onOpenProject={(id) => setScreen({ name: "project", id })} />}
+      {screen.name === "sales" && (mode === "live" ? <SalesPage s={s} company={company} wide={wide} onOpenProject={(id) => setScreen({ name: "project", id })} /> : <Text style={[s.badge, s.notice]}>Sample preview: sign in to see sales.</Text>)}
+      {screen.name === "commissions" && (mode === "live" ? <MyCommissionsPage s={s} company={company} /> : <Text style={[s.badge, s.notice]}>Sample preview: sign in to see your commissions.</Text>)}
       {screen.name === "reports" && <ReportsPage s={s} company={company} canEdit={mode === "live"} isAdmin={isAdminUser} onOpenProject={(id) => setScreen({ name: "project", id })} />}
       {screen.name === "leads" && <LeadsPage s={s} company={company} canEdit={mode === "live"} wide={wide}
         onOpenProject={async (id) => { await loadLive(); setScreen({ name: "project", id }); }} />}
@@ -179,7 +184,7 @@ function App() {
       {screen.name === "more" && (
         <View>
           <Text style={s.title}>More</Text>
-          {["Leads", "Reports", "Subcontractors", "Price book", ...(isAdminUser ? ["Team"] : [])].map((l) => (
+          {[...(seesHq ? ["HQ"] : []), "Sales", "My commissions", "Leads", "Reports", "Subcontractors", "Price book", ...(isAdminUser ? ["Team"] : [])].map((l) => (
             <Pressable key={l} onPress={() => go(l)} style={[s.card, s.titleRow]}><Text style={s.cardTitle}>{l}</Text><Text style={s.muted}>›</Text></Pressable>
           ))}
           {canViewAs && (
@@ -226,7 +231,7 @@ function App() {
 
 
   if (wide) {
-    const nav: [string, boolean][] = [["Home", true], ["Leads", true], ["Projects", true], ["Change orders", false], ["Payouts", true],
+    const nav: [string, boolean][] = [["Home", true], ...(seesHq ? [["HQ", true]] as [string, boolean][] : []), ["Sales", true], ["Leads", true], ["Projects", true], ["Change orders", false], ["Payouts", true], ["My commissions", true],
       ["Subcontractors", true], ["Price book", true], ...(isAdminUser || mode === "sample" ? [["Team", true]] as [string, boolean][] : []), ["Reports", true]];
     return (
       <ThemeContext.Provider value={theme}>

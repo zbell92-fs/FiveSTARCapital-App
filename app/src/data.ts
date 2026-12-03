@@ -273,11 +273,12 @@ export async function loadPeople(): Promise<Person[]> {
   return (data ?? []).map((r: Row) => ({ id: r.id, name: r.full_name }));
 }
 
-export async function addTask(t: { title: string; assigneeId: string; dueDate?: string; projectId?: string; companyId?: string }) {
+export async function addTask(t: { title: string; assigneeId: string; dueDate?: string; projectId?: string; companyId?: string; source?: string }) {
   const uid = await effectiveUid();
   const { error } = await supabase.from("tasks").insert({
     title: t.title.trim(), assignee_id: t.assigneeId, created_by: uid,
     due_date: t.dueDate || null, project_id: t.projectId ?? null,
+    ...(t.companyId ? { company_id: t.companyId } : {}), ...(t.source ? { source: t.source } : {}),
   });
   if (error) throw new Error(error.message);
 }
