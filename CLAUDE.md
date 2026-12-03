@@ -132,6 +132,17 @@ Planning docs (source of truth for business rules):
   scripts/bell-tracker-import.py turns a summary of that (same math as the tracker's calc()) into SQL: bell_ledger_entries
   kind 'commission' keyed by source_key (re-runnable), unticked -> bell_ledgers.excluded, tracker_owed_cents / tracker_synced_at.
 
+## Menu, dashboard, list pages (20261207001200-001400)
+- Home = per-person card dashboard (app/src/Home.tsx CARDS): my_dashboard() -> own dashboard_layouts row, else dashboard_defaults
+  for dashboard_role_key() (owner/office/pm/salesperson/designer/default). save_my_dashboard(null) resets; set_dashboard_default admin.
+  Cards hide by role in the app; data behind each card is still RLS-limited. HQ page + ops meeting are reached from the cards.
+- Menu groups: Home | Work: Leads, Clients, Projects, Schedule, Tasks | Money: Invoices & payments, Payouts, My commissions, Bell |
+  Numbers: Sales, Reports | Setup (folded): Subcontractors, Price book, Team. Phone bottom bar: Home, Projects, Tasks, More.
+- Projects = ProjectsHub tabs Estimates / Designs / Jobs / Change orders, opening tab by role (salesperson Estimates, designer Designs,
+  PM/office Jobs). estimates_board / designs_board (no cost), project_notes (append-only log; notes merge project_notes,
+  meeting_notes, leads.notes). Clients page uses company_clients(company). Schedule / Tasks / Invoices read through RLS (app/src/listData.ts).
+- Light mode uses a white page background for both companies.
+
 ## Live database
 - Supabase project `fivestarcapital`, ref `vthbsuwaeapizefqipjp` (us-east-1).
 - Apply SQL with `python3 scripts/supabase-sql.py vthbsuwaeapizefqipjp <files...>` (Management API;

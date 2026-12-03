@@ -33,6 +33,11 @@ import { ViewAsBanner, ViewAsPicker } from "./src/ViewAs";
 import { PhotosTab } from "./src/Photos";
 import { CostPanel, ReportsPage } from "./src/Reports";
 import { HQPage, MyCommissionsPage, SalesPage } from "./src/HQ";
+import { SchedulePage } from "./src/Schedule";
+import { ClientsPage } from "./src/Clients";
+import { TasksPage } from "./src/Tasks";
+import { InvoicesPage } from "./src/Invoices";
+import { ProjectsHub } from "./src/ProjectsHub";
 import { ChangeOrdersPage } from "./src/ChangeOrders";
 import { BellLedgerPage, loadMyBellLedgers } from "./src/BellLedger";
 import { RequestPage } from "./src/RequestPage";
@@ -202,7 +207,10 @@ function App() {
       {screen.name === "reports" && <ReportsPage s={s} company={company} canEdit={mode === "live"} isAdmin={isAdminUser} onOpenProject={(id) => setScreen({ name: "project", id })} />}
       {screen.name === "leads" && <LeadsPage s={s} company={company} canEdit={mode === "live"} wide={wide}
         onOpenProject={async (id) => { await loadLive(); setScreen({ name: "project", id }); }} />}
-      {["schedule", "clients", "tasks", "invoices"].includes(screen.name) && <Text style={[s.badge, s.notice]}>This page is being built right now.</Text>}
+      {screen.name === "schedule" && <SchedulePage s={s} company={company} wide={wide} sample={mode !== "live"} onOpenProject={(id) => setScreen({ name: "project", id })} />}
+      {screen.name === "clients" && <ClientsPage s={s} company={company} wide={wide} sample={mode !== "live"} onOpenProject={(id) => setScreen({ name: "project", id })} />}
+      {screen.name === "tasks" && <TasksPage s={s} company={company} wide={wide} me={mode === "live" ? me : null} people={people} canEdit={mode === "live"} sample={mode !== "live"} onOpenProject={(id) => setScreen({ name: "project", id })} />}
+      {screen.name === "invoices" && <InvoicesPage s={s} company={company} wide={wide} sample={mode !== "live"} canEdit={mode === "live"} onOpenProject={(id) => setScreen({ name: "project", id })} />}
       {screen.name === "changeOrders" && <ChangeOrdersPage s={s} wide={wide} projects={projects.filter((p) => p.company === company)} onOpenProject={(id) => setScreen({ name: "project", id })} />}
       {screen.name === "priceBook" && <PriceBookPage s={s} canEdit={mode === "live"} isAdmin={isAdminUser} />}
       {screen.name === "subs" && <SubsPage s={s} canEdit={mode === "live"} isAdmin={isAdminUser} />}
@@ -234,11 +242,11 @@ function App() {
       {screen.name === "payouts" && (
         <PayoutsPage s={s} me={mode === "live" ? me : null} company={company} people={people} projects={projects.filter((p) => p.company === company)} />
       )}
-      {screen.name === "projects" && (wide
-        ? <ProjectTable projects={projects.filter((p) => p.company === company)} s={s} onNew={newProject}
-            onOpen={(id) => setScreen({ name: "project", id })} onRefresh={mode === "live" ? loadLive : undefined} />
-        : <ProjectList projects={projects.filter((p) => p.company === company)} s={s} onNew={newProject}
-            onOpen={(id) => setScreen({ name: "project", id })} onRefresh={mode === "live" ? loadLive : undefined} />)}
+      {screen.name === "projects" && (
+        <ProjectsHub s={s} company={company} wide={wide} me={mode === "live" ? me : null} sample={mode !== "live"}
+          projects={projects.filter((p) => p.company === company)} onOpenProject={(id) => setScreen({ name: "project", id })}
+          onNewProject={newProject} onRefresh={mode === "live" ? loadLive : undefined} />
+      )}
       {screen.name === "newProject" && (
         <NewProject s={s} company={company} myId={me?.id} onCancel={() => setScreen({ name: "projects" })}
           onCreated={async (id) => { await loadLive(); setScreen({ name: "project", id }); setToast("Project created"); }} />
@@ -380,86 +388,6 @@ function App() {
   );
 }
 
-
-function ProjectList({ projects, s, onOpen, onRefresh, onNew }:
-  { projects: ProjectView[]; s: S; onOpen: (id: string) => void; onRefresh?: () => void; onNew: () => void }) {
-  return (
-    <View>
-      <View style={s.titleRow}>
-        <Text style={s.title}>Projects</Text>
-        <Pressable onPress={onNew} style={[s.button, { marginTop: 0, paddingVertical: 10 }]}><Text style={s.buttonText}>+ New</Text></Pressable>
-      </View>
-      {onRefresh && <Pressable onPress={onRefresh}><Text style={[s.link, { marginTop: 6 }]}>Refresh</Text></Pressable>}
-      {projects.length === 0 && <Text style={s.muted}>No projects here yet.</Text>}
-      {projects.map((p) => {
-        const t = totals(p.lines);
-        return (
-          <Pressable key={p.id} onPress={() => onOpen(p.id)} style={s.card}>
-            <View style={s.titleRow}>
-              <Text style={s.cardTitle}>{p.client}</Text>
-              <Text style={s.statusPill}>{p.status}</Text>
-            </View>
-            <Text style={s.muted}>{p.name} · {p.city}</Text>
-            <Text style={s.muted}>Sales {p.salesperson} · PM {p.pm}</Text>
-            <View style={s.divider} />
-            <View style={s.titleRow}>
-              <Text style={s.money}>{whole(t.price)}</Text>
-              <Text style={s.muted}>cost {pct(t.costPct)}</Text>
-            </View>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
-
-function ProjectTable({ projects, s, onOpen, onRefresh, onNew }:
-  { projects: ProjectView[]; s: S; onOpen: (id: string) => void; onRefresh?: () => void; onNew: () => void }) {
-  const [query, setQuery] = useState("");
-  const theme = useTheme();
-  const shown = projects.filter((p) => `${p.client} ${p.name} ${p.city} ${p.salesperson} ${p.pm}`.toLowerCase().includes(query.toLowerCase()));
-  const cols: [string, number, "left" | "right"][] = [["Client · project", 2.4, "left"], ["Status", 1.3, "left"], ["Sales", 1.2, "left"],
-    ["PM", 1.2, "left"], ["Contract", 1, "right"], ["Balance", 1, "right"], ["Cost", 0.7, "right"]];
-  return (
-    <View>
-      <View style={s.titleRow}>
-        <Text style={s.title}>Projects</Text>
-        <View style={[s.row, { alignItems: "center" }]}>
-          <TextInput style={s.search} placeholder="Search projects"
-            placeholderTextColor={theme.textMuted} value={query} onChangeText={setQuery} />
-          {onRefresh && <Pressable onPress={onRefresh} style={[s.button, s.buttonGhost, { marginTop: 0 }]}><Text style={s.buttonGhostText}>Refresh</Text></Pressable>}
-          <Pressable onPress={onNew} style={[s.button, { marginTop: 0 }]}><Text style={s.buttonText}>+ New project</Text></Pressable>
-        </View>
-      </View>
-      <Text style={[s.muted, { marginBottom: 16 }]}>{shown.length} project{shown.length === 1 ? "" : "s"}</Text>
-      <View style={s.table}>
-        <View style={[s.tr, s.thRow]}>
-          {cols.map(([label, flex, align]) => <Text key={label} style={[s.th, { flex, textAlign: align }]}>{label}</Text>)}
-        </View>
-        {shown.length === 0 && <Text style={[s.muted, { padding: 16 }]}>No projects match.</Text>}
-        {shown.map((p) => {
-          const t = totals(p.lines);
-          const paid = p.payments.reduce((a, b) => a + b, 0);
-          const cos = p.changeOrders.filter((c) => c.signed).reduce((a, c) => a + c.price, 0);
-          return (
-            <Pressable key={p.id} onPress={() => onOpen(p.id)} style={({ hovered }: any) => [s.tr, hovered && s.trHover]}>
-              <View style={{ flex: 2.4 }}>
-                <Text style={s.tdStrong} numberOfLines={1}>{p.client}</Text>
-                <Text style={s.tdMuted} numberOfLines={1}>{p.name}{p.city ? ` · ${p.city}` : ""}</Text>
-              </View>
-              <View style={{ flex: 1.3, alignItems: "flex-start" }}><Text style={s.statusPill} numberOfLines={1}>{p.status}</Text></View>
-              <Text style={[s.td, { flex: 1.2 }]} numberOfLines={1}>{p.salesperson}</Text>
-              <Text style={[s.td, { flex: 1.2 }]} numberOfLines={1}>{p.pm}</Text>
-              <Text style={[s.td, { flex: 1, textAlign: "right" }]}>{whole(t.price + cos)}</Text>
-              <Text style={[s.tdStrong, { flex: 1, textAlign: "right" }]}>{whole(t.price + cos - paid)}</Text>
-              <Text style={[s.td, { flex: 0.7, textAlign: "right" }]}>{p.subs.length ? pct(t.costPct) : "–"}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-    </View>
-  );
-}
 
 function ProjectDetail({ project, s, wide, canEdit, subs, onBack, onNewCO, onQuote, onChanged }: { project: ProjectView; s: S; wide: boolean; canEdit: boolean; subs: SubOption[]; onBack: () => void; onNewCO: () => void; onQuote: () => void; onChanged: () => void }) {
   const c = COMPANIES[project.company];
