@@ -870,3 +870,61 @@ do $$ declare v text; begin
 end $$;
 reset role;
 \echo 'CALENDAR CHECKS PASSED'
+
+-- 32. Jobber CSV import (rows as the app uploads them: normalised column names)
+insert into import_rows (batch, company_id, kind, row) values
+ ('99999999-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000001', 'clients', '{"jid": "J1", "displayname": "Import Client", "emails": "imp@example.com", "mainphones": "916-555-0177", "billingstreet1": "9 Oak Ln", "billingcity": "Folsom", "billingzipcode": "95630"}'),
+ ('99999999-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000001', 'clients', '{"jid": "J2", "displayname": "Robby Landscape - CCL#: 651066"}'),
+ ('99999999-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000001', 'requests', '{"requestid": "R1", "clientname": "Import Client", "title": "IC - Folsom - BG", "status": "Converted", "createddate": "2026-05-01"}'),
+ ('99999999-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000001', 'quotes', '{"quote": "501", "clientname": "Import Client", "title": "Import Client - Backyard - Quote", "status": "Converted", "salesperson": "Timothy Bell", "total": "$35,000.00", "createddate": "2026-05-10", "approveddate": "2026-05-12"}'),
+ ('99999999-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000001', 'quotes', '{"quote": "530", "clientname": "Import Client", "title": "Import Client - Change Order 1", "status": "Approved", "total": "2,000", "createddate": "2026-06-01"}'),
+ ('99999999-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000001', 'quotes', '{"quote": "531", "clientname": "Robby Landscape - CCL#: 651066", "title": "Robby - Import Client - Quote", "status": "Approved", "total": "15000"}'),
+ ('99999999-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000001', 'jobs', '{"job": "100", "clientname": "Import Client", "title": "Import Client - Backyard - ZB", "startdate": "2026-06-05", "completeddate": "2026-07-01"}'),
+ ('99999999-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000001', 'invoices', '{"invoice": "15500", "clientname": "Import Client", "subject": "Deposit", "status": "Paid", "total": "1000", "issueddate": "2026-05-12"}'),
+ ('99999999-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000001', 'payments', '{"date": "2026-05-12", "clientname": "Import Client", "invoice": "15500", "amount": "$1,000.00", "method": "Credit card"}'),
+ ('99999999-0000-0000-0000-000000000001', '11111111-0000-0000-0000-000000000001', 'payments', '{"date": "2026-05-13", "clientname": "Nobody Known", "amount": "5"}');
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000002'; -- Shamarie (admin)
+do $$ declare res jsonb; v_payouts int; v_tasks int; begin
+  select count(*) into v_payouts from payouts; select count(*) into v_tasks from tasks;
+  res := import_jobber('99999999-0000-0000-0000-000000000001');
+  assert (res->>'errors')::int = 1, 'one unmatched payment errors: ' || res::text;
+  assert (select count(*) from payouts) = v_payouts, 'import creates no payouts';
+  assert (select count(*) from tasks) = v_tasks, 'import creates no tasks';
+end $$;
+reset role;
+do $$ declare p record; begin
+  select * into p from projects where jobber_id = 'quote:501';
+  assert p.imported and p.status = 'complete' and p.completed_at is not null, 'project completed from the job: ' || p.status;
+  assert p.salesperson_id = (select id from profiles where full_name = 'Tim Bell'), 'Timothy Bell -> Tim Bell';
+  assert project_contract(p.id) = 3500000, 'contract total from the quote';
+  assert exists (select 1 from change_orders where jobber_id = 'quote:530' and project_id = p.id and status = 'client_signed'), 'CO attached';
+  assert exists (select 1 from subcontractors where cslb_license = '651066' and company_name = 'Robby Landscape'), 'sub from CCL# client';
+  assert exists (select 1 from client_payments where project_id = p.id and amount = 100000 and method = 'card'), 'payment imported';
+  assert (select status from payment_milestones where jobber_id = 'invoice:15500') = 'paid', 'invoice -> paid milestone';
+  assert (select status from leads where jobber_id = 'request:R1') = 'won', 'lead won and linked';
+  assert not exists (select 1 from project_cost_summary where project_id = p.id), 'imported jobs stay out of WIP';
+  -- re-running is safe
+  update import_rows set status = 'pending' where batch = '99999999-0000-0000-0000-000000000001';
+end $$;
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000002';
+do $$ begin perform import_jobber('99999999-0000-0000-0000-000000000001'); end $$;
+reset role;
+do $$ begin
+  assert (select count(*) from projects where jobber_id = 'quote:501') = 1 and (select count(*) from client_payments where notes = 'Imported from Jobber') = 1, 'idempotent';
+end $$;
+\echo 'JOBBER IMPORT CHECKS PASSED'
+
+-- 33. Company contract wording on the portal and signing pages
+update companies set warranty_url = 'https://example.com/warranty' where slug = 'fivestar';
+create temp table term_tok as with n as (insert into portal_links (project_id) values ('77777777-0000-0000-0000-000000000001') returning token) select token from n;
+grant select on term_tok to anon;
+set role anon;
+do $$ declare v jsonb; begin
+  v := get_client_portal((select token from term_tok));
+  assert v ? 'contract_terms' and v->>'warranty_url' = 'https://example.com/warranty', 'portal has terms: ' || left(v::text, 200);
+  assert get_client_portal(gen_random_uuid()) ? 'error', 'bad token still errors';
+end $$;
+reset role;
+\echo 'COMPANY TERMS CHECKS PASSED'

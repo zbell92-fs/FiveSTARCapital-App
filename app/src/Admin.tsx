@@ -7,8 +7,9 @@ import { useTheme } from "./theme";
 import { COMPANIES, type CompanySlug } from "./sampleData";
 import {
   DEFAULT_TIERS, loadPriceItems, loadSubsFull, loadTeam, saveMember, savePriceItem, saveSub,
-  type PriceItem, type Role, type SubFull, type TeamMember, loadDeleteRoles, setDeleteRole, loadCompanyOptions, setCompanyOption, type CompanyOptions,
+  type PriceItem, type Role, type SubFull, type TeamMember, loadDeleteRoles, setDeleteRole, loadCompanyOptions, setCompanyOption, setCompanyTerms, type CompanyOptions,
 } from "./adminData";
+import { JobberImport } from "./Import";
 
 const TRADES = ["demo", "grading", "drainage", "concrete", "pavers", "patio-covers", "irrigation", "lighting", "planting", "sod", "other"];
 const money = (c: number) => String(c / 100);
@@ -308,6 +309,7 @@ export function TeamPage({ s, canEdit, isAdmin, selfId, company }: { s: S; canEd
         ))}
       </View>
       {company && <CompanySettings s={s} company={company} />}
+      {company && <JobberImport s={s} company={company} />}
       <DeleteRights s={s} />
     </View>
   );
@@ -341,7 +343,9 @@ function CompanySettings({ s, company }: { s: S; company: CompanySlug }) {
   const [o, setO] = useState<({ id: string } & CompanyOptions) | null>(null);
   const [rate, setRate] = useState(""); const [min, setMin] = useState("");
   const [msg, setMsg] = useState<{ text: string; bad?: boolean } | null>(null);
-  const load = () => loadCompanyOptions(company).then((x) => { setO(x); setRate(String(x.designHourlyRate / 100)); setMin(String(x.designMinHours)); }).catch((e) => setMsg({ text: e.message, bad: true }));
+  const [terms, setTerms] = useState({ contract: "", design: "", warranty: "" });
+  const load = () => loadCompanyOptions(company).then((x) => { setO(x); setRate(String(x.designHourlyRate / 100)); setMin(String(x.designMinHours));
+    setTerms({ contract: x.contractTerms, design: x.designTerms, warranty: x.warrantyUrl }); }).catch((e) => setMsg({ text: e.message, bad: true }));
   useEffect(() => { setMsg(null); load(); }, [company]);
   if (!o) return null;
   const save = async (fn: () => Promise<void>) => { try { await fn(); await load(); setMsg({ text: "Saved" }); } catch (e: any) { setMsg({ text: e.message, bad: true }); } };
@@ -364,6 +368,13 @@ function CompanySettings({ s, company }: { s: S; company: CompanySlug }) {
           await setCompanyOption(o.id, "design_hourly_rate", r); await setCompanyOption(o.id, "design_min_hours", m);
         })}><Text style={s.buttonText}>Save</Text></Pressable>
       </View>
+      <Text style={[s.statLabel, { marginTop: 14 }]}>Warranty link (shown on the client portal and the completion sign-off)</Text>
+      <TextInput style={[s.input, { flex: 0, marginTop: 2 }]} value={terms.warranty} onChangeText={(v) => setTerms({ ...terms, warranty: v })} placeholder="https://…" placeholderTextColor={theme.textMuted} autoCapitalize="none" />
+      <Text style={[s.statLabel, { marginTop: 8 }]}>Contract wording on install quotes (shown to clients on their portal)</Text>
+      <TextInput style={[s.input, { flex: 0, marginTop: 2, minHeight: 140 }]} multiline value={terms.contract} onChangeText={(v) => setTerms({ ...terms, contract: v })} placeholderTextColor={theme.textMuted} />
+      <Text style={[s.statLabel, { marginTop: 8 }]}>Design contract wording</Text>
+      <TextInput style={[s.input, { flex: 0, marginTop: 2, minHeight: 70 }]} multiline value={terms.design} onChangeText={(v) => setTerms({ ...terms, design: v })} placeholderTextColor={theme.textMuted} />
+      <Pressable style={s.button} onPress={() => save(() => setCompanyTerms(o.id, terms.contract, terms.design, terms.warranty))}><Text style={s.buttonText}>Save wording</Text></Pressable>
       {msg && <Text style={[s.badge, msg.bad ? s.warn : s.good]}>{msg.text}</Text>}
     </View>
   );

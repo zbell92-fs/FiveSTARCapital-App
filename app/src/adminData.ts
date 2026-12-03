@@ -110,10 +110,11 @@ export async function setDeleteRole(role: Role, on: boolean) {
   must(await supabase.from("role_permissions").upsert({ role, can_delete: on }));
 }
 
-export interface CompanyOptions { creditCosReduceCommission: boolean; designHourlyRate: number; designMinHours: number }
+export interface CompanyOptions { creditCosReduceCommission: boolean; designHourlyRate: number; designMinHours: number; contractTerms: string; designTerms: string; warrantyUrl: string }
 export async function loadCompanyOptions(slug: CompanySlug): Promise<{ id: string } & CompanyOptions> {
-  const r = must(await supabase.from("companies").select("id, credit_cos_reduce_commission, design_hourly_rate, design_min_hours").eq("slug", slug).single()) as Row;
-  return { id: r.id, creditCosReduceCommission: r.credit_cos_reduce_commission, designHourlyRate: Number(r.design_hourly_rate), designMinHours: Number(r.design_min_hours) };
+  const r = must(await supabase.from("companies").select("id, credit_cos_reduce_commission, design_hourly_rate, design_min_hours, contract_terms, design_terms, warranty_url").eq("slug", slug).single()) as Row;
+  return { id: r.id, creditCosReduceCommission: r.credit_cos_reduce_commission, designHourlyRate: Number(r.design_hourly_rate), designMinHours: Number(r.design_min_hours),
+    contractTerms: r.contract_terms ?? "", designTerms: r.design_terms ?? "", warrantyUrl: r.warranty_url ?? "" };
 }
 export async function setCompanyOption(companyId: string, key: "credit_cos_reduce_commission" | "design_hourly_rate" | "design_min_hours", value: boolean | number) {
   must(await supabase.rpc("set_company_option", { p_company: companyId, p_key: key, p_value: value }));
@@ -123,4 +124,7 @@ export async function setNoCommission(projectId: string, on: boolean) {
 }
 export async function loadNoCommission(projectId: string): Promise<boolean> {
   return !!(must(await supabase.from("projects").select("no_commission").eq("id", projectId).single()) as Row).no_commission;
+}
+export async function setCompanyTerms(companyId: string, contract: string, design: string, warrantyUrl: string) {
+  must(await supabase.rpc("set_company_terms", { p_company: companyId, p_contract: contract, p_design: design, p_warranty_url: warrantyUrl }));
 }

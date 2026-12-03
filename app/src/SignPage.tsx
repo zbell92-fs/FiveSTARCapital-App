@@ -1,6 +1,6 @@
 // Public signing page: /sign/<token>. No login. Subs see their contract at cost; clients see the change order at price.
 import { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { formatUSD } from "@fsc/core";
 import { getSignRequest, signDocument } from "./data";
 import { makeTheme, ThemeContext } from "./theme";
@@ -109,6 +109,7 @@ export function SignPage({ token }: { token: string }) {
               <Text style={s.cardTitle}>{L.warranty}</Text>
               <Text style={s.body1}>{L.soft(day(doc.warranty_softscape_until))}</Text>
               <Text style={s.body1}>{L.hard(day(doc.warranty_hardscape_until))}</Text>
+              {doc.warranty_url ? <Pressable onPress={() => Linking.openURL(doc.warranty_url)}><Text style={[s.link, { marginTop: 8 }]}>{lang === "es" ? "Leer la garantía completa" : "Read the full warranty"}</Text></Pressable> : null}
             </View>
           </>
         )}

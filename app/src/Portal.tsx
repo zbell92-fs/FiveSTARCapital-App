@@ -1,6 +1,6 @@
 // Client portal. Public page /portal/<token> (no login, PRICE only), and the staff box that shares the link.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Linking, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { formatUSD } from "@fsc/core";
 import { supabase } from "./supabase";
 import { makeTheme, ThemeContext, useTheme } from "./theme";
@@ -180,8 +180,13 @@ export function PortalPage({ token }: { token: string }) {
             <Text style={s.cardTitle}>Warranty</Text>
             <Text style={s.body1}>Plants and softscape: through {day(p.warranty.softscape_until)}</Text>
             <Text style={s.body1}>Hardscape, irrigation and lighting: through {day(p.warranty.hardscape_until)}</Text>
+            {p.warranty_url && <Pressable onPress={() => Linking.openURL(p.warranty_url)}><Text style={[s.link, { marginTop: 8 }]}>Read the full warranty</Text></Pressable>}
           </View>
         )}
+        {!p.warranty && p.warranty_url && (
+          <Pressable onPress={() => Linking.openURL(p.warranty_url)}><Text style={[s.link, { marginTop: 8 }]}>Our warranty</Text></Pressable>
+        )}
+        {p.contract_terms && <ContractTerms s={s} text={p.contract_terms} />}
 
         <AskBox s={s} token={token} status={p.status} hasWarranty={!!p.warranty} onSent={load} />
 
@@ -272,6 +277,16 @@ export function PortalShare({ s, projectId, canEdit }: { s: S; projectId: string
         <Pressable onPress={get}><Text style={s.link}>Get client portal link</Text></Pressable>
       )}
       {problem && <Text style={[s.badge, s.warn]}>{problem}</Text>}
+    </View>
+  );
+}
+
+function ContractTerms({ s, text }: { s: S; text: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <View style={s.card}>
+      <Pressable onPress={() => setOpen(!open)}><Text style={s.cardTitle}>{open ? "▾" : "▸"} Contract terms</Text></Pressable>
+      {open && <Text style={[s.body1, { marginTop: 6 }]}>{text}</Text>}
     </View>
   );
 }
