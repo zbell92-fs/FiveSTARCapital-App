@@ -172,7 +172,7 @@ function App() {
         onOpenProject={async (id) => { await loadLive(); setScreen({ name: "project", id }); }} />}
       {screen.name === "priceBook" && <PriceBookPage s={s} canEdit={mode === "live"} isAdmin={isAdminUser} />}
       {screen.name === "subs" && <SubsPage s={s} canEdit={mode === "live"} isAdmin={isAdminUser} />}
-      {screen.name === "team" && <TeamPage s={s} canEdit={mode === "live"} isAdmin={isAdminUser} selfId={me?.id} />}
+      {screen.name === "team" && <TeamPage s={s} canEdit={mode === "live"} isAdmin={isAdminUser} selfId={me?.id} company={company} />}
       {screen.name === "more" && (
         <View>
           <Text style={s.title}>More</Text>

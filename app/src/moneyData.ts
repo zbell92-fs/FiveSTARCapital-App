@@ -158,3 +158,23 @@ export async function setSalesGoal(companyId: string, profileId: string, month: 
   if (amount === null) must(await supabase.from("sales_goals").delete().match({ company_id: companyId, profile_id: profileId, month }));
   else must(await supabase.from("sales_goals").upsert({ company_id: companyId, profile_id: profileId, month, amount }));
 }
+
+// ------------------------------------------------------------------ design changes (hourly, 2-hour minimum)
+export interface DesignChange { id: string; description: string; hours: number; billedHours: number; rate: number; amount: number; paid: number; paidAt?: string; createdAt: string }
+export async function loadDesignChanges(designId: string): Promise<DesignChange[]> {
+  const rows = must(await supabase.from("design_changes").select("*").eq("design_contract_id", designId).order("created_at")) as Row[];
+  const pays = rows.length ? must(await supabase.from("client_payments").select("design_change_id, amount").in("design_change_id", rows.map((r) => r.id))) as Row[] : [];
+  return rows.map((r) => ({ id: r.id, description: r.description, hours: Number(r.hours), billedHours: Number(r.billed_hours), rate: Number(r.rate),
+    amount: Number(r.amount), paid: pays.filter((p) => p.design_change_id === r.id).reduce((a, p) => a + Number(p.amount), 0),
+    paidAt: r.paid_at ?? undefined, createdAt: r.created_at }));
+}
+export async function billDesignChange(designId: string, hours: number, description: string): Promise<number> {
+  return Number(must(await supabase.rpc("bill_design_change", { p_design: designId, p_hours: hours, p_description: description })));
+}
+export async function payDesignChange(projectId: string, changeId: string, amount: number, method: string) {
+  must(await supabase.from("client_payments").insert({ project_id: projectId, design_change_id: changeId, amount, method }));
+}
+export async function companyDesignRate(slug: string): Promise<{ rate: number; minHours: number }> {
+  const r = must(await supabase.from("companies").select("design_hourly_rate, design_min_hours").eq("slug", slug).single()) as Row;
+  return { rate: Number(r.design_hourly_rate), minHours: Number(r.design_min_hours) };
+}

@@ -7,7 +7,7 @@ import { useTheme } from "./theme";
 import { COMPANIES, type CompanySlug } from "./sampleData";
 import {
   DEFAULT_TIERS, loadPriceItems, loadSubsFull, loadTeam, saveMember, savePriceItem, saveSub,
-  type PriceItem, type Role, type SubFull, type TeamMember, loadDeleteRoles, setDeleteRole,
+  type PriceItem, type Role, type SubFull, type TeamMember, loadDeleteRoles, setDeleteRole, loadCompanyOptions, setCompanyOption, type CompanyOptions,
 } from "./adminData";
 
 const TRADES = ["demo", "grading", "drainage", "concrete", "pavers", "patio-covers", "irrigation", "lighting", "planting", "sod", "other"];
@@ -213,7 +213,7 @@ export function SubsPage({ s, canEdit, isAdmin }: { s: S; canEdit: boolean; isAd
 const ROLES: [Role, string][] = [["admin", "Admin"], ["owner_overview", "Owner overview"], ["office_support", "Office (sees costs)"],
   ["receptionist", "Receptionist"], ["salesperson", "Salesperson"], ["pm", "Project manager"], ["designer", "Designer"]];
 
-export function TeamPage({ s, canEdit, isAdmin, selfId }: { s: S; canEdit: boolean; isAdmin: boolean; selfId?: string }) {
+export function TeamPage({ s, canEdit, isAdmin, selfId, company }: { s: S; canEdit: boolean; isAdmin: boolean; selfId?: string; company?: CompanySlug }) {
   const theme = useTheme();
   const { data, problem, setProblem, reload } = useLoad(loadTeam, canEdit && isAdmin);
   const [edit, setEdit] = useState<(Omit<TeamMember, "id"> & { id?: string }) | null>(null);
@@ -307,6 +307,7 @@ export function TeamPage({ s, canEdit, isAdmin, selfId }: { s: S; canEdit: boole
           </Pressable>
         ))}
       </View>
+      {company && <CompanySettings s={s} company={company} />}
       <DeleteRights s={s} />
     </View>
   );
@@ -330,6 +331,40 @@ function DeleteRights({ s }: { s: S }) {
       <View style={[s.rowWrap, { marginTop: 8 }]}>
         {ROLES.filter(([r]) => r !== "admin").map(([r, label]) => <Chip key={r} s={s} label={label} on={!!on?.includes(r)} onPress={() => flip(r)} />)}
       </View>
+    </View>
+  );
+}
+
+/** Per-company settings that change pay or billing. */
+function CompanySettings({ s, company }: { s: S; company: CompanySlug }) {
+  const theme = useTheme();
+  const [o, setO] = useState<({ id: string } & CompanyOptions) | null>(null);
+  const [rate, setRate] = useState(""); const [min, setMin] = useState("");
+  const [msg, setMsg] = useState<{ text: string; bad?: boolean } | null>(null);
+  const load = () => loadCompanyOptions(company).then((x) => { setO(x); setRate(String(x.designHourlyRate / 100)); setMin(String(x.designMinHours)); }).catch((e) => setMsg({ text: e.message, bad: true }));
+  useEffect(() => { setMsg(null); load(); }, [company]);
+  if (!o) return null;
+  const save = async (fn: () => Promise<void>) => { try { await fn(); await load(); setMsg({ text: "Saved" }); } catch (e: any) { setMsg({ text: e.message, bad: true }); } };
+  return (
+    <View style={[s.card, { marginTop: 20 }]}>
+      <Text style={s.cardTitle}>Company settings</Text>
+      <Text style={s.muted}>For the company you're viewing. Changes apply to payouts and bills created from now on.</Text>
+      <View style={[s.rowWrap, { marginTop: 8 }]}>
+        <Chip s={s} label={o.creditCosReduceCommission ? "Credit change orders reduce commission" : "Credit change orders don't reduce commission"}
+          on={o.creditCosReduceCommission} onPress={() => save(() => setCompanyOption(o.id, "credit_cos_reduce_commission", !o.creditCosReduceCommission))} />
+      </View>
+      <View style={[s.row, { flexWrap: "wrap", alignItems: "center" }]}>
+        <Text style={s.statLabel}>Design changes: $/hour</Text>
+        <TextInput style={[s.input, { maxWidth: 110 }]} keyboardType="numeric" value={rate} onChangeText={setRate} placeholderTextColor={theme.textMuted} />
+        <Text style={s.statLabel}>minimum hours</Text>
+        <TextInput style={[s.input, { maxWidth: 90 }]} keyboardType="numeric" value={min} onChangeText={setMin} placeholderTextColor={theme.textMuted} />
+        <Pressable style={[s.button, { marginTop: 0 }]} onPress={() => save(async () => {
+          const r = Math.round(Number(rate) * 100), m = Number(min);
+          if (!(r > 0) || !(m >= 0)) throw new Error("Enter a rate and minimum hours");
+          await setCompanyOption(o.id, "design_hourly_rate", r); await setCompanyOption(o.id, "design_min_hours", m);
+        })}><Text style={s.buttonText}>Save</Text></Pressable>
+      </View>
+      {msg && <Text style={[s.badge, msg.bad ? s.warn : s.good]}>{msg.text}</Text>}
     </View>
   );
 }

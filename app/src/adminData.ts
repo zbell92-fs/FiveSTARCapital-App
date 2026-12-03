@@ -109,3 +109,18 @@ export async function loadDeleteRoles(): Promise<Role[]> {
 export async function setDeleteRole(role: Role, on: boolean) {
   must(await supabase.from("role_permissions").upsert({ role, can_delete: on }));
 }
+
+export interface CompanyOptions { creditCosReduceCommission: boolean; designHourlyRate: number; designMinHours: number }
+export async function loadCompanyOptions(slug: CompanySlug): Promise<{ id: string } & CompanyOptions> {
+  const r = must(await supabase.from("companies").select("id, credit_cos_reduce_commission, design_hourly_rate, design_min_hours").eq("slug", slug).single()) as Row;
+  return { id: r.id, creditCosReduceCommission: r.credit_cos_reduce_commission, designHourlyRate: Number(r.design_hourly_rate), designMinHours: Number(r.design_min_hours) };
+}
+export async function setCompanyOption(companyId: string, key: "credit_cos_reduce_commission" | "design_hourly_rate" | "design_min_hours", value: boolean | number) {
+  must(await supabase.rpc("set_company_option", { p_company: companyId, p_key: key, p_value: value }));
+}
+export async function setNoCommission(projectId: string, on: boolean) {
+  must(await supabase.from("projects").update({ no_commission: on }).eq("id", projectId));
+}
+export async function loadNoCommission(projectId: string): Promise<boolean> {
+  return !!(must(await supabase.from("projects").select("no_commission").eq("id", projectId).single()) as Row).no_commission;
+}

@@ -752,3 +752,75 @@ do $$ begin
 end $$;
 reset role;
 \echo 'SALES GOAL CHECKS PASSED'
+
+-- 28. QuickBooks export (one company per file)
+insert into payouts (company_id, project_id, kind, payee_profile_id, amount, status, paid_at, paid_method, check_number)
+values ('11111111-0000-0000-0000-000000000001', '77777777-0000-0000-0000-000000000001', 'sales_commission', '22222222-0000-0000-0000-000000000013', 123400, 'paid', now(), 'check', '1001');
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000002'; -- Shamarie
+do $$ declare v_n int; v_row text[]; begin
+  select count(*) into v_n from qb_export('11111111-0000-0000-0000-000000000001', 'invoices', '2000-01-01', '2100-01-01', true, true);
+  assert v_n > 1, 'invoices export has rows';
+  select count(*) into v_n from qb_export('11111111-0000-0000-0000-000000000001', 'invoices', '2000-01-01', '2100-01-01', true, true);
+  assert v_n = 1, 'second export only has the header (already exported)';
+  select count(*) into v_n from qb_export('11111111-0000-0000-0000-000000000001', 'payments', '2000-01-01', '2100-01-01', true, false);
+  assert v_n > 1, 'payments list is a reference and always shows the range';
+  select r into v_row from qb_export('11111111-0000-0000-0000-000000000001', 'bills', '2000-01-01', '2100-01-01', true, true) r offset 1 limit 1;
+  assert v_row[1] = '1001' and v_row[9] = '1234.00', 'bill uses the check number and amount: ' || array_to_string(v_row, '|');
+  select count(*) into v_n from qb_export('11111111-0000-0000-0000-000000000001', 'customers', '2000-01-01', '2100-01-01');
+  assert v_n > 1, 'customers';
+  select count(*) into v_n from qb_export('11111111-0000-0000-0000-000000000001', 'vendors', '2000-01-01', '2100-01-01');
+  assert v_n > 1, 'vendors';
+  perform set_qb_accounts('11111111-0000-0000-0000-000000000001', '{"income": "Install Income"}');
+  assert (select qb_income_account from companies where id = '11111111-0000-0000-0000-000000000001') = 'Install Income', 'settings saved';
+end $$;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000013'; -- TJ
+do $$ begin
+  begin perform qb_export('11111111-0000-0000-0000-000000000001', 'bills', '2000-01-01', '2100-01-01'); assert false, 'salesperson must not export';
+  exception when raise_exception then null; end;
+end $$;
+reset role;
+\echo 'QUICKBOOKS CHECKS PASSED'
+
+-- 29. Credit CO option, no-commission jobs, design changes billed hourly
+do $$ declare v_before bigint; v_co uuid; begin
+  v_before := commission_base('77777777-0000-0000-0000-000000000001');
+  insert into change_orders (project_id, number, title, type, origin, status)
+  values ('77777777-0000-0000-0000-000000000001', 990, 'Credit test', 'client_billed', 'client', 'client_signed') returning id into v_co;
+  insert into change_order_lines (change_order_id, description, quantity, unit, unit_cost, unit_price)
+  values (v_co, 'Remove lights', -1, 'ea', 10000, 50000);
+  assert commission_base('77777777-0000-0000-0000-000000000001') = v_before, 'credit CO does not reduce commission by default';
+  update companies set credit_cos_reduce_commission = true where id = '11111111-0000-0000-0000-000000000001';
+  assert commission_base('77777777-0000-0000-0000-000000000001') = v_before - 50000, 'option on: credit reduces the base';
+  update companies set credit_cos_reduce_commission = false where id = '11111111-0000-0000-0000-000000000001';
+  delete from change_orders where id = v_co;
+end $$;
+reset request.jwt.claim.sub;
+update projects set no_commission = true where id = '77777777-0000-0000-0000-000000000001';
+insert into payouts (company_id, project_id, kind, payee_profile_id, amount, status, source_key)
+values ('11111111-0000-0000-0000-000000000001', '77777777-0000-0000-0000-000000000001', 'sales_commission', '22222222-0000-0000-0000-000000000013', 1000, 'awaiting_office', 'nocomm-test');
+do $$ begin assert not exists (select 1 from payouts where source_key = 'nocomm-test'), 'no-commission job skips commissions'; end $$;
+update projects set no_commission = false where id = '77777777-0000-0000-0000-000000000001';
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000013'; -- TJ
+do $$ begin
+  begin update projects set no_commission = true where id = '77777777-0000-0000-0000-000000000001'; assert false, 'salesperson cannot set no-commission';
+  exception when raise_exception then null; end;
+end $$;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000002'; -- Shamarie
+do $$ declare v_dc uuid; v_amt bigint; v_ch uuid; begin
+  select id into v_dc from design_contracts limit 1;
+  if v_dc is null then
+    insert into design_contracts (project_id, designer_id, price) values ('77777777-0000-0000-0000-000000000001', '22222222-0000-0000-0000-000000000013', 100000) returning id into v_dc;
+  end if;
+  v_amt := bill_design_change(v_dc, 0.5, 'Move the fire pit');
+  assert v_amt = 30000, '2-hour minimum at $150/hr = $300, got ' || v_amt;
+  v_amt := bill_design_change(v_dc, 3, 'Redo planting');
+  assert v_amt = 45000, '3 hours = $450';
+  select id into v_ch from design_changes where description = 'Move the fire pit';
+  insert into client_payments (project_id, design_change_id, amount, method) values ('77777777-0000-0000-0000-000000000001', v_ch, 30000, 'check');
+  assert (select paid_at is not null from design_changes where id = v_ch), 'paid design change marked paid';
+  assert exists (select 1 from client_payments where design_change_id = v_ch and design_stage = 'additional'), 'counts as additional design';
+end $$;
+reset role;
+\echo 'COMMISSION OPTION AND DESIGN CHANGE CHECKS PASSED'

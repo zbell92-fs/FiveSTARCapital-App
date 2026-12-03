@@ -4,6 +4,7 @@ import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-nativ
 import type { S } from "./styles";
 import { useTheme, type Theme } from "./theme";
 import { COMPANIES, type CompanySlug } from "./sampleData";
+import { QuickBooksCard } from "./QuickBooks";
 import { companyIdFor, costPicture, loadCostSummary, loadSalesGoals, loadWip, setSalesGoal, type CostSummary, type GoalRow } from "./moneyData";
 
 const whole = (c: number) => (c / 100).toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
@@ -96,6 +97,7 @@ export function ReportsPage({ s, company, canEdit, isAdmin, onOpenProject }: { s
         ))}
       </View>
       <SalesGoals s={s} company={company} isAdmin={!!isAdmin} />
+      <QuickBooksCard s={s} company={company} isAdmin={!!isAdmin} />
     </View>
   );
 }

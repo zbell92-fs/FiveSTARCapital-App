@@ -1,16 +1,18 @@
 // Money tab on a project, and the Payouts page (approvals + my commissions).
-import { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
 import { formatUSD } from "@fsc/core";
 import type { S } from "./styles";
 import { useTheme } from "./theme";
+import { supabase } from "./supabase";
+import { loadNoCommission, setNoCommission } from "./adminData";
 import { loadCompanyStaff, type Me, type Person, type ProjectView, type StaffOption } from "./data";
 import type { CompanySlug } from "./sampleData";
 import {
   approvePayout, createAdvance, createBackcharge, createClawback, loadPayouts, loadSubNames, loadProjectMoney, markPayoutPaid, okayPayout, recordPayment, releaseBonuses,
   setMilestoneStatus, type PayoutView, type ProjectMoney,
   createDesign, loadDesign, plantingPlanDelivered, recordDesignPayment, type DesignContract,
-  payoutChecklist, type CheckItem,
+  payoutChecklist, type CheckItem, loadDesignChanges, billDesignChange, payDesignChange, companyDesignRate, type DesignChange,
 } from "./moneyData";
 
 const whole = (c: number) => (c / 100).toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
@@ -64,6 +66,7 @@ export function ProjectMoneyTab({ s, project, canEdit, onChanged }: { s: S; proj
   return (
     <View>
       {problem && <Text style={[s.badge, s.warn]}>{problem}</Text>}
+      <NoCommission s={s} projectId={project.id} />
       <Text style={s.h2}>Payment schedule</Text>
       {m.milestones.length === 0 && <Text style={s.muted}>No payment schedule yet. Build it in the quote.</Text>}
       {m.milestones.map((ms) => {
@@ -431,6 +434,7 @@ export function DesignTab({ s, project, canEdit, company }: { s: S; project: Pro
               </View>
             );
           })}
+          <DesignChanges s={s} projectId={project.id} designId={dc.id} company={company} method={method} methods={methods} onDone={(m) => run(async () => undefined, m)} />
           <View style={s.card}>
             <Text style={s.cardTitle}>Additional design invoice</Text>
             <Text style={s.muted}>Extra design work billed separately. The designer earns 60% once it's paid.</Text>
@@ -451,6 +455,75 @@ export function DesignTab({ s, project, canEdit, company }: { s: S; project: Pro
           <Text style={s.buttonText}>Planting plan delivered</Text>
         </Pressable>
       </View>
+    </View>
+  );
+}
+
+/** Changes after the final design meeting: billed by the hour with a minimum (FiveSTAR/Capital: $150/hr, 2 hours). */
+function DesignChanges({ s, projectId, designId, company, method, methods, onDone }: { s: S; projectId: string; designId: string; company: CompanySlug;
+  method: string; methods: React.ReactNode; onDone: (msg: string) => void }) {
+  const theme = useTheme();
+  const [list, setList] = useState<DesignChange[] | null>(null);
+  const [rate, setRate] = useState<{ rate: number; minHours: number } | null>(null);
+  const [hours, setHours] = useState("");
+  const [what, setWhat] = useState("");
+  const [problem, setProblem] = useState<string | null>(null);
+  const reload = () => loadDesignChanges(designId).then(setList).catch((e) => setProblem(e.message));
+  useEffect(() => { reload(); companyDesignRate(company).then(setRate).catch(() => undefined); }, [designId, company]);
+  const h = Number(hours) || 0;
+  const preview = rate && h > 0 ? Math.round(Math.max(h, rate.minHours) * rate.rate) : 0;
+  const bill = async () => {
+    setProblem(null);
+    if (!what.trim()) return setProblem("Say what changed.");
+    if (h <= 0) return setProblem("Enter the hours spent.");
+    try { const amt = await billDesignChange(designId, h, what); setHours(""); setWhat(""); await reload(); onDone(`Design change billed: ${whole(amt)}`); }
+    catch (e: any) { setProblem(e.message); }
+  };
+  return (
+    <View style={s.card}>
+      <Text style={s.cardTitle}>Design changes after the final meeting</Text>
+      <Text style={s.muted}>{rate ? `${whole(rate.rate)}/hour, ${rate.minHours}-hour minimum.` : ""} The designer earns 60% once it's paid.</Text>
+      {(list ?? []).map((c) => (
+        <View key={c.id} style={[s.titleRow, { marginTop: 8 }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={s.body1}>{c.description}</Text>
+            <Text style={s.statLabel}>{c.hours} h worked · billed {c.billedHours} h × {whole(c.rate)} = {whole(c.amount)} · {new Date(c.createdAt).toLocaleDateString()}</Text>
+          </View>
+          {c.paidAt ? <Text style={[s.badge, s.good, { marginTop: 0 }]}>Paid</Text> : (
+            <Pressable onPress={() => payDesignChange(projectId, c.id, c.amount - c.paid, method).then(reload).then(() => onDone("Design change payment recorded")).catch((e) => setProblem(e.message))}>
+              <Text style={s.link}>Record {whole(c.amount - c.paid)} paid</Text>
+            </Pressable>
+          )}
+        </View>
+      ))}
+      {list && list.some((c) => !c.paidAt) && methods}
+      <View style={[s.row, { flexWrap: "wrap" }]}>
+        <TextInput style={[s.input, { flex: 2, minWidth: 200 }]} value={what} onChangeText={setWhat} placeholder="What changed (e.g. move fire pit, new plant list)" placeholderTextColor={theme.textMuted} />
+        <TextInput style={[s.input, { maxWidth: 110 }]} keyboardType="numeric" value={hours} onChangeText={setHours} placeholder="Hours" placeholderTextColor={theme.textMuted} />
+        <Pressable style={[s.button, { marginTop: 0 }]} onPress={bill}><Text style={s.buttonText}>{preview ? `Bill ${whole(preview)}` : "Bill"}</Text></Pressable>
+      </View>
+      {problem && <Text style={[s.badge, s.warn]}>{problem}</Text>}
+    </View>
+  );
+}
+
+/** Admins can mark a job no-commission (house or at-cost jobs): no sales, PM or change order commission is created. */
+function NoCommission({ s, projectId }: { s: S; projectId: string }) {
+  const [on, setOn] = useState<boolean | null>(null);
+  const [admin, setAdmin] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    loadNoCommission(projectId).then(setOn).catch(() => setOn(null));
+    supabase.rpc("is_admin").then(({ data }) => setAdmin(!!data));
+  }, [projectId]);
+  if (on === null || (!admin && !on)) return null;
+  if (!admin) return <Text style={[s.badge, s.notice]}>No commission on this job</Text>;
+  return (
+    <View style={[s.rowWrap, { marginTop: 4 }]}>
+      <Pressable onPress={() => setNoCommission(projectId, !on).then(() => setOn(!on)).catch((e) => setProblem(e.message))} style={[s.chip, on && s.chipOn]}>
+        <Text style={[s.chipText, on && s.chipTextOn]}>{on ? "No commission on this job ✓" : "Mark job no-commission"}</Text>
+      </Pressable>
+      {problem && <Text style={[s.badge, s.warn]}>{problem}</Text>}
     </View>
   );
 }
