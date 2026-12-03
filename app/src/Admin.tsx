@@ -7,7 +7,7 @@ import { useTheme } from "./theme";
 import { COMPANIES, type CompanySlug } from "./sampleData";
 import {
   DEFAULT_TIERS, loadPriceItems, loadSubsFull, loadTeam, saveMember, savePriceItem, saveSub,
-  type PriceItem, type Role, type SubFull, type TeamMember,
+  type PriceItem, type Role, type SubFull, type TeamMember, loadDeleteRoles, setDeleteRole,
 } from "./adminData";
 
 const TRADES = ["demo", "grading", "drainage", "concrete", "pavers", "patio-covers", "irrigation", "lighting", "planting", "sod", "other"];
@@ -80,7 +80,11 @@ export function PriceBookPage({ s, canEdit, isAdmin }: { s: S; canEdit: boolean;
           <Field s={s} label="Description (shows on quotes)" value={edit.description ?? ""} onChange={(v) => setEdit({ ...edit, description: v })} />
           <Text style={[s.statLabel, { marginTop: 8 }]}>Trade (picks the sub and the schedule order)</Text>
           <View style={s.rowWrap}>{TRADES.map((t) => <Chip key={t} s={s} label={t} on={edit.trade === t} onPress={() => setEdit({ ...edit, trade: t })} />)}</View>
-          {edit.unitPrice > 0 && <Text style={[s.statLabel, { marginTop: 8 }]}>Cost is {((edit.unitCost / edit.unitPrice) * 100).toFixed(1)}% of price</Text>}
+          <View style={[s.rowWrap, { marginTop: 8 }]}>
+            <Chip s={s} label="Pass-through fee (permit, HOA)" on={!!edit.passThrough} onPress={() => setEdit({ ...edit, passThrough: !edit.passThrough, unitCost: !edit.passThrough ? edit.unitPrice : edit.unitCost })} />
+          </View>
+          {edit.passThrough ? <Text style={[s.statLabel, { marginTop: 8 }]}>Billed at cost: counts in job cost, no commission is paid on it.</Text>
+            : edit.unitPrice > 0 && <Text style={[s.statLabel, { marginTop: 8 }]}>Cost is {((edit.unitCost / edit.unitPrice) * 100).toFixed(1)}% of price</Text>}
           <View style={s.row}>
             <Pressable style={s.button} onPress={save}><Text style={s.buttonText}>Save</Text></Pressable>
             {edit.id && <Pressable style={[s.button, s.buttonGhost]} onPress={() => setEdit({ ...edit, active: !edit.active })}><Text style={s.buttonGhostText}>{edit.active ? "Retire item" : "Bring back"}</Text></Pressable>}
@@ -99,7 +103,7 @@ export function PriceBookPage({ s, canEdit, isAdmin }: { s: S; canEdit: boolean;
         </View>
         {shown.map((i) => (
           <Pressable key={i.id} disabled={!isAdmin} onPress={() => setEdit(i)} style={({ hovered }: any) => [s.tr, hovered && s.trHover, !i.active && { opacity: 0.5 }]}>
-            <Text style={[s.tdStrong, { flex: 2.4 }]} numberOfLines={1}>{i.name}</Text>
+            <Text style={[s.tdStrong, { flex: 2.4 }]} numberOfLines={1}>{i.name}{i.passThrough ? "  · pass-through" : ""}</Text>
             <Text style={[s.td, { flex: 1 }]}>{i.trade ?? "–"}</Text>
             <Text style={[s.td, { flex: 0.7 }]}>{i.unit}</Text>
             <Text style={[s.td, { flex: 0.9 }]}>{formatUSD(i.unitCost)}</Text>
@@ -128,7 +132,8 @@ export function SubsPage({ s, canEdit, isAdmin }: { s: S; canEdit: boolean; isAd
     const dates = [x.licenseExpires, x.glExpires, x.wcExpires].filter(Boolean) as string[];
     const first0 = dates.sort()[0];
     if (first0 && first0 < today()) return { label: `Expired ${first0}: payments on hold`, style: s.warn };
-    if (dates.length < 3 || !x.w9) return { label: "Missing documents", style: s.notice };
+    if (!x.wcExpires) return { label: "No workers' comp: payments on hold", style: s.warn };
+    if (dates.length < 3 || !x.w9 || !x.cityLicense) return { label: "Missing documents", style: s.notice };
     const first = dates.sort()[0]!;
     if (first < today()) return { label: `Expired ${first}`, style: s.warn };
     if (first < in30()) return { label: `Expires ${first}`, style: s.notice };
@@ -144,9 +149,9 @@ export function SubsPage({ s, canEdit, isAdmin }: { s: S; canEdit: boolean; isAd
     <View style={{ maxWidth: 1100 }}>
       <View style={s.titleRow}>
         <Text style={s.title}>Subcontractors</Text>
-        {isAdmin && <Pressable style={[s.button, { marginTop: 0 }]} onPress={() => setEdit({ companyName: "", trades: [], w9: false, additionalInsured: false, active: true })}><Text style={s.buttonText}>+ New sub</Text></Pressable>}
+        {isAdmin && <Pressable style={[s.button, { marginTop: 0 }]} onPress={() => setEdit({ companyName: "", trades: [], w9: false, additionalInsured: false, active: true, cityLicense: false })}><Text style={s.buttonText}>+ New sub</Text></Pressable>}
       </View>
-      <Text style={s.muted}>Keep license and insurance dates current. Expired documents show a warning here and on the home page.</Text>
+      <Text style={s.muted}>Keep license and insurance dates current. Workers' comp is required: a sub with no certificate date, or any expired license or insurance, can't be paid.</Text>
       {problem && <Text style={[s.badge, s.warn]}>{problem}</Text>}
       {edit && (
         <View style={[s.card, { marginTop: 12, borderColor: theme.primary }]}>
@@ -161,7 +166,8 @@ export function SubsPage({ s, canEdit, isAdmin }: { s: S; canEdit: boolean; isAd
           <View style={[s.row, { flexWrap: "wrap" }]}>
             <Field s={s} label="License expires (YYYY-MM-DD)" value={d(edit.licenseExpires)} onChange={(v) => setEdit({ ...edit, licenseExpires: v })} />
             <Field s={s} label="General liability expires" value={d(edit.glExpires)} onChange={(v) => setEdit({ ...edit, glExpires: v })} />
-            <Field s={s} label="Workers' comp expires" value={d(edit.wcExpires)} onChange={(v) => setEdit({ ...edit, wcExpires: v })} />
+            <Field s={s} label="Workers' comp expires (required)" value={d(edit.wcExpires)} onChange={(v) => setEdit({ ...edit, wcExpires: v })} />
+            <Field s={s} label="City business license expires" value={d(edit.cityLicenseExpires)} onChange={(v) => setEdit({ ...edit, cityLicenseExpires: v })} />
           </View>
           <Text style={[s.statLabel, { marginTop: 8 }]}>Trades</Text>
           <View style={s.rowWrap}>{TRADES.map((t) => <Chip key={t} s={s} label={t} on={edit.trades.includes(t)}
@@ -169,6 +175,7 @@ export function SubsPage({ s, canEdit, isAdmin }: { s: S; canEdit: boolean; isAd
           <View style={s.rowWrap}>
             <Chip s={s} label={edit.w9 ? "W-9 on file ✓" : "No W-9 yet"} on={edit.w9} onPress={() => setEdit({ ...edit, w9: !edit.w9 })} />
             <Chip s={s} label={edit.additionalInsured ? "Additional insured endorsement ✓" : "No additional insured endorsement"} on={edit.additionalInsured} onPress={() => setEdit({ ...edit, additionalInsured: !edit.additionalInsured })} />
+            <Chip s={s} label={edit.cityLicense ? "City business license on file ✓" : "No city business license"} on={edit.cityLicense} onPress={() => setEdit({ ...edit, cityLicense: !edit.cityLicense })} />
             <Chip s={s} label={edit.active ? "Active" : "Inactive"} on={edit.active} onPress={() => setEdit({ ...edit, active: !edit.active })} />
           </View>
           <View style={s.row}>
@@ -188,6 +195,11 @@ export function SubsPage({ s, canEdit, isAdmin }: { s: S; canEdit: boolean; isAd
               </View>
               <Text style={s.muted}>{x.trades.join(", ") || "No trades set"}{x.cslbLicense ? ` · Lic ${x.cslbLicense}` : ""}</Text>
               <Text style={s.muted}>{[x.contactName, x.phone, x.email].filter(Boolean).join(" · ") || "No contact details"}</Text>
+              {x.score && x.score.jobs > 0 && (
+                <Text style={[s.statLabel, { marginTop: 6 }]}>
+                  {x.score.jobs} job{x.score.jobs === 1 ? "" : "s"} · {x.score.late} late · {x.score.punch} punch item{x.score.punch === 1 ? "" : "s"} · {x.score.callbacks} warranty callback{x.score.callbacks === 1 ? "" : "s"} · {x.score.backcharges} back-charge{x.score.backcharges === 1 ? "" : "s"}{x.score.backchargeTotal ? ` (${formatUSD(x.score.backchargeTotal)})` : ""}
+                </Text>
+              )}
             </Pressable>
           );
         })}
@@ -294,6 +306,29 @@ export function TeamPage({ s, canEdit, isAdmin, selfId }: { s: S; canEdit: boole
             <Text style={[s.td, { flex: 0.7 }]}>{m.roles.some((r) => r.role === "salesperson") ? `${(m.salesRate * 100).toFixed(1)}%` : "–"}</Text>
           </Pressable>
         ))}
+      </View>
+      <DeleteRights s={s} />
+    </View>
+  );
+}
+
+/** Who may delete records. Admins always can; signed quotes, change orders, contracts and signatures can never be deleted. */
+function DeleteRights({ s }: { s: S }) {
+  const [on, setOn] = useState<Role[] | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => { loadDeleteRoles().then(setOn).catch((e) => setProblem(e.message)); }, []);
+  const flip = async (r: Role) => {
+    if (!on) return;
+    const next = !on.includes(r);
+    try { await setDeleteRole(r, next); setOn(next ? [...on, r] : on.filter((x) => x !== r)); } catch (e: any) { setProblem(e.message); }
+  };
+  return (
+    <View style={[s.card, { marginTop: 20 }]}>
+      <Text style={s.cardTitle}>Who can delete</Text>
+      <Text style={s.muted}>Admins (Tim and Shamarie) can always delete. Turn a role on to let it delete clients, leads, projects and draft documents too. Signed documents and signatures can never be deleted by anyone.</Text>
+      {problem && <Text style={[s.badge, s.warn]}>{problem}</Text>}
+      <View style={[s.rowWrap, { marginTop: 8 }]}>
+        {ROLES.filter(([r]) => r !== "admin").map(([r, label]) => <Chip key={r} s={s} label={label} on={!!on?.includes(r)} onPress={() => flip(r)} />)}
       </View>
     </View>
   );

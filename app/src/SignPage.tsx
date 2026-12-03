@@ -22,6 +22,8 @@ export function SignPage({ token }: { token: string }) {
   if (doc.error) return <View style={s.center}><Text style={[s.body1, { padding: 24, textAlign: "center" }]}>{doc.error}</Text></View>;
 
   const isSub = doc.type === "sub_contract";
+  const isDone = doc.type === "completion";
+  const day = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
   const signed = done || !!doc.signed_at;
   const sign = async () => {
     setProblem(null); setBusy(true);
@@ -39,13 +41,31 @@ export function SignPage({ token }: { token: string }) {
           <Text style={s.brandName}>{doc.company}</Text>
           <Text style={s.brandSub}>CSLB #{doc.cslb_license}{doc.company_phone ? ` · ${doc.company_phone}` : ""}</Text>
         </View>
-        <Text style={s.eyebrow}>{isSub ? "Subcontract agreement" : `Change order ${doc.number}`}</Text>
+        <Text style={s.eyebrow}>{isSub ? "Subcontract agreement" : isDone ? "Final walkthrough" : `Change order ${doc.number}`}</Text>
         <Text style={s.title}>{isSub ? doc.subcontractor : doc.title}</Text>
         <Text style={s.muted}>{doc.client} · {doc.project}{doc.address ? ` · ${doc.address}` : ""}</Text>
         {!isSub && doc.reason ? <Text style={[s.body1, { marginTop: 8 }]}>{doc.reason}</Text> : null}
 
-        <Text style={s.h2}>{isSub ? "Scope of work" : "Changes"}</Text>
-        <View style={s.card}>
+        {isDone && (
+          <>
+            <Text style={s.h2}>What you're confirming</Text>
+            <View style={s.card}>
+              {(doc.statements ?? []).map((t: string, i: number) => <Text key={i} style={[s.body1, { paddingVertical: 4 }]}>• {t}</Text>)}
+            </View>
+            <Text style={s.h2}>Open punch list items</Text>
+            <View style={s.card}>
+              {(doc.open_punch ?? []).length === 0 ? <Text style={s.body1}>None. Everything is finished.</Text>
+                : (doc.open_punch as string[]).map((t, i) => <Text key={i} style={[s.body1, { paddingVertical: 3 }]}>○ {t}</Text>)}
+            </View>
+            <View style={s.card}>
+              <Text style={s.cardTitle}>Your warranty</Text>
+              <Text style={s.body1}>Plants and softscape: through {day(doc.warranty_softscape_until)}</Text>
+              <Text style={s.body1}>Hardscape, irrigation and lighting: through {day(doc.warranty_hardscape_until)}</Text>
+            </View>
+          </>
+        )}
+        {!isDone && <Text style={s.h2}>{isSub ? "Scope of work" : "Changes"}</Text>}
+        {!isDone && <View style={s.card}>
           {(doc.lines ?? []).map((l: any, i: number) => (
             <View key={i} style={[s.titleRow, { paddingVertical: 8 }]}>
               <View style={{ flex: 1 }}>
@@ -57,7 +77,7 @@ export function SignPage({ token }: { token: string }) {
           ))}
           <View style={s.divider} />
           <View style={s.titleRow}><Text style={s.cardTitle}>Total</Text><Text style={s.money}>{formatUSD(Number(doc.total))}</Text></View>
-        </View>
+        </View>}
 
         {isSub && (
           <>
@@ -82,6 +102,7 @@ export function SignPage({ token }: { token: string }) {
             <Text style={s.body1}>
               {isSub
                 ? `By signing, ${doc.subcontractor} agrees to perform the scope above for the total shown, on the payment schedule above, in a workmanlike manner and in line with ${doc.company}'s subcontractor terms, including holding a valid license and insurance.`
+                : isDone ? `By signing, I confirm the statements above about my project with ${doc.company}.`
                 : `By signing, I approve this change to my contract with ${doc.company}. The total above is added to (or credited against) my contract and is due as agreed.`}
             </Text>
             <TextInput style={[s.input, { flex: 0, marginTop: 12 }]} value={name} onChangeText={setName} placeholder="Type your full name" placeholderTextColor={theme.textMuted} />

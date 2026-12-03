@@ -13,7 +13,7 @@ const day = (d?: string | null) => (d ? new Date(d.length === 10 ? `${d}T12:00:0
 const METHOD: Record<string, string> = { check: "Check", ach: "Bank transfer", card: "Card", financing_wells_fargo: "Wells Fargo financing", financing_regions: "Regions financing", other: "Payment" };
 const STAGE: Record<string, string> = {
   quoting: "Designing your project", sold: "Sold: getting you scheduled", job_walk: "Job walk", scheduled: "Scheduled",
-  in_progress: "Work in progress", punch_list: "Final touches", completed: "Complete", warranty: "Complete (under warranty)",
+  in_progress: "Work in progress", punch_list: "Final touches", complete: "Complete", warranty: "Complete (under warranty)", cancelled: "Cancelled",
 };
 
 async function rpc(fn: string, args: Row) {
@@ -62,6 +62,7 @@ export function PortalPage({ token }: { token: string }) {
                 <View style={{ flex: 1 }}>
                   <Text style={s.body1}>Change order {c.number}: {c.title}</Text>
                   <Text style={s.money}>{formatUSD(Number(c.total))}</Text>
+                  {Number(c.total) > 1000000 && <Text style={s.muted}>Half at signing ({formatUSD(Math.round(Number(c.total) / 2))}), half when the work is done</Text>}
                 </View>
                 {c.sign_token
                   ? <Pressable style={[s.button, { marginTop: 0 }]} onPress={() => (globalThis as any).open?.(signUrl(c.sign_token), "_self")}><Text style={s.buttonText}>Review & sign</Text></Pressable>
@@ -156,6 +157,7 @@ export function PortalPage({ token }: { token: string }) {
                 <View key={c.number} style={[s.titleRow, { paddingVertical: 4 }]}>
                   <Text style={[s.body1, { flex: 1 }]}>#{c.number} {c.title} <Text style={s.muted}>· signed {day(c.signed_at)}</Text></Text>
                   <Text style={s.money}>{formatUSD(Number(c.total))}</Text>
+                  {Number(c.total) > 1000000 && <Text style={s.muted}>Half at signing ({formatUSD(Math.round(Number(c.total) / 2))}), half when the work is done</Text>}
                 </View>
               ))}
             </View>
@@ -199,7 +201,7 @@ export function PortalPage({ token }: { token: string }) {
 function AskBox({ s, token, status, hasWarranty, onSent }: { s: S; token: string; status: string; hasWarranty: boolean; onSent: () => void }) {
   const theme = useTheme();
   const kinds: [string, string][] = [["message", "Message my PM"]];
-  if (["in_progress", "punch_list", "completed"].includes(status)) kinds.push(["punch", "Add to punch list"]);
+  if (["in_progress", "punch_list", "complete", "warranty"].includes(status)) kinds.push(["punch", "Add to punch list"]);
   if (hasWarranty) kinds.push(["warranty", "Warranty service"]);
   const [kind, setKind] = useState("message");
   const [body, setBody] = useState("");

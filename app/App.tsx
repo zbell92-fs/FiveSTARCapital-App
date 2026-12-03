@@ -167,7 +167,7 @@ function App() {
           onToggleTask={async (id, done) => { setTasks(tasks.map((x) => (x.id === id ? { ...x, status: done ? "done" : "open" } : x))); await setTaskDone(id, done); setTasks(await loadTasks()); }}
           onReviewCO={async (id) => { await markChangeOrderReviewed(id); await loadLive(); setToast("Change order marked reviewed"); }} />
       )}
-      {screen.name === "reports" && <ReportsPage s={s} company={company} canEdit={mode === "live"} onOpenProject={(id) => setScreen({ name: "project", id })} />}
+      {screen.name === "reports" && <ReportsPage s={s} company={company} canEdit={mode === "live"} isAdmin={isAdminUser} onOpenProject={(id) => setScreen({ name: "project", id })} />}
       {screen.name === "leads" && <LeadsPage s={s} company={company} canEdit={mode === "live"} wide={wide}
         onOpenProject={async (id) => { await loadLive(); setScreen({ name: "project", id }); }} />}
       {screen.name === "priceBook" && <PriceBookPage s={s} canEdit={mode === "live"} isAdmin={isAdminUser} />}
@@ -559,6 +559,12 @@ function ProjectDetail({ project, s, wide, canEdit, subs, onBack, onNewCO, onQuo
             ))}
             {warning}
             <PortalShare s={s} projectId={project.id} canEdit={canEdit} />
+            {canEdit && !["quoting", "complete", "warranty", "cancelled"].includes(project.rawStatus) && (
+              <View style={{ marginTop: 14 }}>
+                <Text style={s.statLabel}>Final walkthrough</Text>
+                <SignLink s={s} canEdit={canEdit} label="Get client's completion sign-off link" make={() => createSignLink("completion", project.id)} />
+              </View>
+            )}
           </View>
         </View>
       </View>
@@ -575,6 +581,9 @@ function ProjectDetail({ project, s, wide, canEdit, subs, onBack, onNewCO, onQuo
         <Text style={s.buttonGhostText}>{project.rawStatus === "quoting" ? "Build quote" : "View quote"}</Text>
       </Pressable>
       <PortalShare s={s} projectId={project.id} canEdit={canEdit} />
+      {canEdit && !["quoting", "complete", "warranty", "cancelled"].includes(project.rawStatus) && (
+        <SignLink s={s} canEdit={canEdit} label="Get client's completion sign-off link" make={() => createSignLink("completion", project.id)} />
+      )}
       {tabBar}
       {tabContent}
     </View>
@@ -595,6 +604,7 @@ function ChangeOrderBuilder({ project, priceBook, subs, tiers, canSave, s, onBac
   const [itemId, setItemId] = useState(priceBook[0]?.id ?? "");
   const [qty, setQty] = useState("1");
   const [price, setPrice] = useState("");
+  const [cost, setCost] = useState("");
   const [internal, setInternal] = useState(false);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -608,9 +618,15 @@ function ChangeOrderBuilder({ project, priceBook, subs, tiers, canSave, s, onBac
     const q = Number(qty) || 0;
     if (!item || !q) return;
     const unitPrice = price ? Math.round(Number(price) * 100) : item.unitPrice;
+    const unitCost = cost && Number(cost) >= 0 ? Math.round(Number(cost) * 100) : item.unitCost;
     setLines([...lines, { id: `${Date.now()}`, itemId: item.id, description: item.name, quantity: sign * q, unit: item.unit,
-      unitCost: item.unitCost, unitPrice: internal ? 0 : unitPrice, trade: item.trade, subId: defaultSub(item.trade) }]);
-    setPrice("");
+      unitCost, unitPrice: internal ? 0 : unitPrice, trade: item.trade, subId: defaultSub(item.trade) }]);
+    setPrice(""); setCost("");
+  };
+  const setLineCost = (id: string, v: string) => {
+    const n = Number(v.replace(/[$,\s]/g, ""));
+    if (v.trim() === "" || !isFinite(n) || n < 0) return;
+    setLines(lines.map((l) => (l.id === id ? { ...l, unitCost: Math.round(n * 100) } : l)));
   };
   const setLineSub = (id: string, subId: string) => setLines(lines.map((l) => (l.id === id ? { ...l, subId } : l)));
   const removeLine = (id: string) => setLines(lines.filter((l) => l.id !== id));
@@ -684,6 +700,8 @@ function ChangeOrderBuilder({ project, priceBook, subs, tiers, canSave, s, onBac
           <TextInput style={s.input} value={price} onChangeText={setPrice} keyboardType="numeric" placeholderTextColor={theme.textMuted}
             placeholder={`Price/unit (${formatUSD(priceBook.find((i) => i.id === itemId)?.unitPrice ?? 0)})`} />
         )}
+        <TextInput style={s.input} value={cost} onChangeText={setCost} keyboardType="numeric" placeholderTextColor={theme.textMuted}
+          placeholder={`Sub cost/unit (${formatUSD(priceBook.find((i) => i.id === itemId)?.unitCost ?? 0)})`} />
       </View>
       <View style={s.row}>
         <Pressable style={s.button} onPress={() => addLine(1)}><Text style={s.buttonText}>Add</Text></Pressable>
@@ -698,6 +716,11 @@ function ChangeOrderBuilder({ project, priceBook, subs, tiers, canSave, s, onBac
             <Pressable onPress={() => removeLine(l.id)}><Text style={s.link}>Remove</Text></Pressable>
           </View>
           <Text style={s.muted}>Client {formatUSD(Math.round(l.quantity * l.unitPrice))} · Sub cost {formatUSD(Math.round(l.quantity * l.unitCost))}</Text>
+          <View style={[s.row, { alignItems: "center" }]}>
+            <Text style={s.statLabel}>Sub's agreed cost per {l.unit} ($)</Text>
+            <TextInput style={[s.input, { maxWidth: 140, marginTop: 0 }]} keyboardType="numeric" defaultValue={String(l.unitCost / 100)}
+              onChangeText={(v) => setLineCost(l.id, v)} placeholderTextColor={theme.textMuted} />
+          </View>
           <Text style={[s.statLabel, { marginTop: 8 }]}>Sub doing the work</Text>
           <View style={s.rowWrap}>
             {subs.map((o) => (

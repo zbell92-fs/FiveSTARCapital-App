@@ -18,6 +18,7 @@ export const COMPANIES: Record<CompanySlug, Company> = {
 };
 
 export interface PriceBookItem {
+  passThrough?: boolean;
   id: string;
   name: string;
   unit: string;

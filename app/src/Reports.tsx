@@ -1,10 +1,10 @@
 // Job cost panel (per project) and the company work-in-progress report.
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
 import type { S } from "./styles";
 import { useTheme, type Theme } from "./theme";
 import { COMPANIES, type CompanySlug } from "./sampleData";
-import { companyIdFor, costPicture, loadCostSummary, loadWip, type CostSummary } from "./moneyData";
+import { companyIdFor, costPicture, loadCostSummary, loadSalesGoals, loadWip, setSalesGoal, type CostSummary, type GoalRow } from "./moneyData";
 
 const whole = (c: number) => (c / 100).toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const pct = (v: number | null) => (v === null ? "–" : `${(v * 100).toFixed(1)}%`);
@@ -48,7 +48,7 @@ export function CostPanel({ s, projectId, canEdit }: { s: S; projectId: string; 
   );
 }
 
-export function ReportsPage({ s, company, canEdit, onOpenProject }: { s: S; company: CompanySlug; canEdit: boolean; onOpenProject: (id: string) => void }) {
+export function ReportsPage({ s, company, canEdit, isAdmin, onOpenProject }: { s: S; company: CompanySlug; canEdit: boolean; isAdmin?: boolean; onOpenProject: (id: string) => void }) {
   const theme = useTheme();
   const [rows, setRows] = useState<Awaited<ReturnType<typeof loadWip>> | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -95,6 +95,78 @@ export function ReportsPage({ s, company, canEdit, onOpenProject }: { s: S; comp
           </Pressable>
         ))}
       </View>
+      <SalesGoals s={s} company={company} isAdmin={!!isAdmin} />
+    </View>
+  );
+}
+
+const monthKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
+
+/** Monthly sales goals (set by Tim) against what each salesperson sold. */
+function SalesGoals({ s, company, isAdmin }: { s: S; company: CompanySlug; isAdmin: boolean }) {
+  const theme = useTheme();
+  const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
+  const [rows, setRows] = useState<GoalRow[] | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Record<string, string>>({});
+  const key = monthKey(month);
+  const load = () => { setRows(null); setProblem(null); companyIdFor(company).then((id) => loadSalesGoals(id, key)).then(setRows).catch((e) => setProblem(e.message)); };
+  useEffect(load, [company, key]);
+  const shift = (n: number) => setMonth(new Date(month.getFullYear(), month.getMonth() + n, 1));
+  const save = async (r: GoalRow) => {
+    const raw = (editing[r.profileId] ?? "").replace(/[$,\s]/g, "");
+    const amount = raw === "" ? null : Math.round(Number(raw) * 100);
+    if (amount !== null && (!isFinite(amount) || amount < 0)) { setProblem("Enter a dollar amount"); return; }
+    try { await setSalesGoal(await companyIdFor(company), r.profileId, key, amount); setEditing((e) => { const n = { ...e }; delete n[r.profileId]; return n; }); load(); }
+    catch (e: any) { setProblem(e.message); }
+  };
+  const tot = (rows ?? []).reduce((a, r) => ({ goal: a.goal + (r.goal ?? 0), sold: a.sold + r.sold }), { goal: 0, sold: 0 });
+  return (
+    <View style={{ marginTop: 28 }}>
+      <View style={s.titleRow}>
+        <Text style={s.title}>Sales vs goal</Text>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <Pressable onPress={() => shift(-1)}><Text style={[s.badge, { marginTop: 0 }]}>‹</Text></Pressable>
+          <Text style={s.tdStrong}>{month.toLocaleDateString("en-US", { month: "long", year: "numeric" })}</Text>
+          <Pressable onPress={() => shift(1)}><Text style={[s.badge, { marginTop: 0 }]}>›</Text></Pressable>
+        </View>
+      </View>
+      <Text style={s.muted}>Sold = contract value of jobs sold that month. {isAdmin ? "Type a goal and press Save; clear it to remove." : "Goals are set by Tim."}</Text>
+      {problem && <Text style={[s.badge, s.warn]}>{problem}</Text>}
+      {!rows ? <ActivityIndicator color={theme.primary} /> : (
+        <View style={[s.table, { marginTop: 12 }]}>
+          <View style={[s.tr, s.thRow]}>
+            {[["Salesperson", 1.6], ["Goal", 1.2], ["Sold", 1], ["Progress", 1.4]].map(([l, f]) => <Text key={l as string} style={[s.th, { flex: f as number }]}>{l}</Text>)}
+          </View>
+          {rows.length === 0 && <Text style={[s.muted, { padding: 16 }]}>No active salespeople for this company.</Text>}
+          {[...rows, ...(rows.length > 1 ? [{ profileId: "total", name: "Team", goal: tot.goal || null, sold: tot.sold }] : [])].map((r) => {
+            const ratio = r.goal ? r.sold / r.goal : null;
+            const isTotal = r.profileId === "total";
+            return (
+              <View key={r.profileId} style={s.tr}>
+                <Text style={[s.tdStrong, { flex: 1.6 }]} numberOfLines={1}>{r.name}</Text>
+                <View style={{ flex: 1.2, flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  {isAdmin && !isTotal ? <>
+                    <TextInput style={[s.input, { flex: 1, marginTop: 0, minWidth: 80 }]} keyboardType="numeric" placeholder="No goal" placeholderTextColor={theme.textMuted}
+                      value={editing[r.profileId] ?? (r.goal !== null ? String(r.goal / 100) : "")}
+                      onChangeText={(v) => setEditing((e) => ({ ...e, [r.profileId]: v }))} onSubmitEditing={() => save(r)} />
+                    {editing[r.profileId] !== undefined && <Pressable onPress={() => save(r)}><Text style={[s.badge, s.good, { marginTop: 0 }]}>Save</Text></Pressable>}
+                  </> : <Text style={s.td}>{r.goal !== null ? whole(r.goal) : "–"}</Text>}
+                </View>
+                <Text style={[s.td, { flex: 1 }]}>{whole(r.sold)}</Text>
+                <View style={{ flex: 1.4, justifyContent: "center" }}>
+                  {ratio === null ? <Text style={s.tdMuted}>No goal</Text> : <>
+                    <View style={{ height: 8, borderRadius: 4, backgroundColor: theme.border, overflow: "hidden" }}>
+                      <View style={{ height: 8, width: `${Math.min(100, ratio * 100)}%`, backgroundColor: ratio >= 1 ? theme.good.fg : theme.primary }} />
+                    </View>
+                    <Text style={s.tdMuted}>{Math.round(ratio * 100)}%</Text>
+                  </>}
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      )}
     </View>
   );
 }

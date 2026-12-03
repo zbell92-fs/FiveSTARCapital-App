@@ -6,7 +6,7 @@ import { useTheme } from "./theme";
 import { COMPANIES, type CompanySlug } from "./sampleData";
 import { loadCompanyStaff, type StaffOption } from "./data";
 import {
-  convertLead, createLead, LEAD_CHANNELS, LEAD_SOURCES, loadLeads, loadSourceStats, markLeadLost, suggestSalesperson,
+  convertLead, createLead, LEAD_CHANNELS, LEAD_SOURCES, loadLeads, loadSourceStats, markLeadLost, suggestSalesperson, scheduleConflicts,
   type Lead, type SourceStat,
 } from "./leadsData";
 
@@ -124,6 +124,15 @@ function NewLeadForm({ s, company, staff, onCancel, onSaved }: { s: S; company: 
   const [suggested, setSuggested] = useState<string | undefined>();
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => { suggestSalesperson(company).then((id) => { setSuggested(id); setSales(id); }).catch(() => undefined); }, [company]);
+  const [clash, setClash] = useState<{ company: string; what: string; at: string }[]>([]);
+  useEffect(() => {
+    setClash([]);
+    if (!sales || !/^\d{4}-\d{2}-\d{2}$/.test(f.date)) return;
+    const at = new Date(`${f.date}T${f.time || "10:00"}:00`);
+    if (isNaN(at.getTime())) return;
+    const t = setTimeout(() => scheduleConflicts(sales, at.toISOString()).then(setClash).catch(() => undefined), 300);
+    return () => clearTimeout(t);
+  }, [sales, f.date, f.time]);
 
   const input = (k: keyof typeof f, placeholder: string, flex = 1) => (
     <TextInput style={[s.input, { flex, minWidth: 140 }]} value={f[k]} onChangeText={(v) => setF({ ...f, [k]: v })} placeholder={placeholder} placeholderTextColor={theme.textMuted} />
@@ -165,6 +174,9 @@ function NewLeadForm({ s, company, staff, onCancel, onSaved }: { s: S; company: 
       ))}</View>
       <Text style={[s.statLabel, { marginTop: 10 }]}>Consultation (optional: book it while they're on the phone)</Text>
       <View style={s.row}>{input("date", "Date YYYY-MM-DD")}{input("time", "Time HH:MM")}</View>
+      {clash.length > 0 && <Text style={[s.badge, s.warn]}>
+        Heads up: {staff.find((x) => x.id === sales)?.name ?? "this person"} already has {clash.map((c) => `${c.what.toLowerCase()} for ${c.company} at ${new Date(c.at).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" })}`).join("; ")}. You can still save.
+      </Text>}
       {problem && <Text style={[s.badge, s.warn]}>{problem}</Text>}
       <View style={s.row}>
         <Pressable style={s.button} onPress={save}><Text style={s.buttonText}>Save lead</Text></Pressable>

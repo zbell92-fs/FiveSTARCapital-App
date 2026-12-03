@@ -56,6 +56,16 @@ export const okayPayout = async (id: string) => { must(await supabase.rpc("okay_
 export const approvePayout = async (id: string) => { must(await supabase.rpc("approve_payout", { p_id: id })); };
 export const markPayoutPaid = async (id: string, method: "check" | "ach", check?: string) => { must(await supabase.rpc("mark_payout_paid", { p_id: id, p_method: method, p_check: check ?? null })); };
 export const releaseBonuses = async (): Promise<number> => must(await supabase.rpc("release_month_end_bonuses")) as number;
+export const createAdvance = async (projectId: string, who: { profileId?: string; subId?: string }, amount: number, note: string) => {
+  must(await supabase.rpc("create_advance", { p_project: projectId, p_profile: who.profileId ?? null, p_sub: who.subId ?? null, p_amount: amount, p_note: note }));
+};
+export const createBackcharge = async (projectId: string, subId: string, amount: number, note: string) => {
+  must(await supabase.rpc("create_backcharge", { p_project: projectId, p_sub: subId, p_amount: amount, p_note: note }));
+};
+export async function loadSubNames(): Promise<{ id: string; name: string }[]> {
+  return (must(await supabase.from("subcontractors").select("id, company_name").eq("active", true).order("company_name")) as Row[])
+    .map((r) => ({ id: r.id, name: r.company_name }));
+}
 export const createClawback = async (profileId: string, projectId: string, amount: number, note: string) => {
   must(await supabase.rpc("create_clawback", { p_profile: profileId, p_project: projectId, p_amount: amount, p_note: note }));
 };
@@ -134,4 +144,17 @@ export async function payoutChecklist(payoutId: string): Promise<CheckItem[]> {
 
 export async function companyIdFor(slug: string): Promise<string> {
   return (must(await supabase.from("companies").select("id").eq("slug", slug).single()) as Row).id as string;
+}
+
+export interface GoalRow { profileId: string; name: string; goal: number | null; sold: number }
+/** Sales goal vs sold this month for each active salesperson of the company. Month = first day, "YYYY-MM-01". */
+export async function loadSalesGoals(companyId: string, month: string): Promise<GoalRow[]> {
+  const rows = must(await supabase.rpc("sales_month", { p_company: companyId, p_month: month })) as Row[];
+  return (rows ?? []).map((r) => ({ profileId: r.profile_id, name: r.full_name, goal: r.goal === null ? null : Number(r.goal), sold: Number(r.sold) }))
+    .sort((a, b) => b.sold - a.sold || a.name.localeCompare(b.name));
+}
+
+export async function setSalesGoal(companyId: string, profileId: string, month: string, amount: number | null) {
+  if (amount === null) must(await supabase.from("sales_goals").delete().match({ company_id: companyId, profile_id: profileId, month }));
+  else must(await supabase.from("sales_goals").upsert({ company_id: companyId, profile_id: profileId, month, amount }));
 }

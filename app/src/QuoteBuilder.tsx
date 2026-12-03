@@ -102,6 +102,11 @@ export function QuoteBuilder({ s, project, priceBook, subs, canSave, onBack, onS
         </View>
         <Text style={[s.statusPill]}>{locked ? "Signed & countersigned" : d.status === "sent" ? "Sent to client" : d.quoteId ? "Draft" : "New"}</Text>
       </View>
+      {!locked && d.status === "sent" && d.sentAt && (() => {
+        const days = Math.floor((Date.now() - new Date(d.sentAt).getTime()) / 86400000);
+        return days > 30 ? <Text style={[s.badge, s.warn]}>Expired: sent {days} days ago. Prices are good for 30 days; re-check costs before selling.{days > 75 ? ` It closes as lost at 90 days.` : ""}</Text>
+          : <Text style={[s.badge, s.notice]}>Prices good for {30 - days} more day{30 - days === 1 ? "" : "s"} (sent {days} day{days === 1 ? "" : "s"} ago).</Text>;
+      })()}
 
       <View style={[s.statRow, { flexWrap: "wrap" }]}>
         <View style={[s.hero, { flex: 1.2, minWidth: 200, marginBottom: 0 }]}>
@@ -269,7 +274,7 @@ function LineRow({ s, l, subs, milestones, locked, onChange, onRemove }: {
       <View style={[s.titleRow, { alignItems: "flex-start" }]}>
         <View style={{ flex: 1 }}>
           <Text style={[s.body1, l.isOption && !l.optionSelected && { opacity: 0.55 }]}>
-            {l.isOption ? (l.optionSelected ? "Option (chosen) · " : "Option · ") : ""}{l.description}
+            {l.isOption ? (l.optionSelected ? "Option (chosen) · " : "Option · ") : ""}{l.passThrough ? "Pass-through · " : ""}{l.description}
           </Text>
           <Text style={s.muted}>{l.quantity} {l.unit} × {formatUSD(l.unitPrice)} · sub cost {formatUSD(Math.round(l.quantity * l.unitCost))}</Text>
           <Pressable disabled={locked} onPress={() => setOpen(!open)}>
@@ -317,6 +322,9 @@ function LineRow({ s, l, subs, milestones, locked, onChange, onRemove }: {
                 <Text style={[s.chipText, l.optionSelected && s.chipTextOn]}>Client chose it</Text>
               </Pressable>
             )}
+            <Pressable onPress={() => onChange((x) => { x.passThrough = !x.passThrough; if (x.passThrough) x.unitCost = x.unitPrice; })} style={[s.chip, l.passThrough && s.chipOn]}>
+              <Text style={[s.chipText, l.passThrough && s.chipTextOn]}>Pass-through fee (no commission)</Text>
+            </Pressable>
             <Pressable onPress={onRemove}><Text style={[s.link, { marginTop: 6 }]}>Remove</Text></Pressable>
           </View>
         </View>
@@ -335,7 +343,7 @@ function AddLine({ s, priceBook, subs, project, onAdd }: { s: S; priceBook: Pric
     if (!item || !Number(qty)) return;
     const sub = subs.find((o) => o.trades.includes(item.trade)) ?? undefined;
     onAdd({ key: key(), itemId: item.id, description: item.name, quantity: Number(qty), unit: item.unit, unitCost: item.unitCost,
-      unitPrice: item.unitPrice, trade: item.trade, isOption: false, optionSelected: false,
+      unitPrice: item.unitPrice, trade: item.trade, isOption: false, optionSelected: false, passThrough: !!item.passThrough,
       subId: project.subs.find((x) => sub && x.id === sub.id)?.id ?? sub?.id });
     setItem(null); setFind(""); setQty("");
   };

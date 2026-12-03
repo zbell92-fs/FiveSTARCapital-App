@@ -60,11 +60,33 @@ Planning docs (source of truth for business rules):
   scope needs that sub's sign-off. PMs may price change orders off the price book (cost can be the sub's agreed lower number).
   Change orders over about $10k can be split into payments. Commission is figured before card or financing fees.
   Commission advances happen sometimes. Unearned commission follows whoever takes over the job. Shared jobs with Mark are split case by case.
-  Subs sign one agreement per company. Workers' comp is required (no exemptions); a city business license must be on file.
+  Subs sign only the per-job sub contract (no master agreement). Workers' comp is required (no exemptions); a city business license must be on file.
   Mostly iPhone. Spanish is wanted for subs and some clients. Team calendar is Zoho (wants a calendar subscription feed).
   Bring over ALL Jobber history. Switch over during the current slow season. The app should replace the HQ dashboard and
   commission trackers (use the trackers-refresh and ops-meeting skills as the guide).
 - Large-job (> $50k) "midpoint milestone" = first milestone where cumulative billing reaches half the contract (confirmed).
+
+## Process answers batch (supabase/migrations/20261206000100_process_answers.sql, round 2 answers)
+- Clients are private: can_see_client() = office roles (is_office), the creator, or staff who can see one of the client's
+  projects/leads. Subs never read clients. Keep the two companies completely separate.
+- Deletes: only admins (Tim, Shamarie) plus roles turned on in role_permissions (Team page "Who can delete"). Signed quotes,
+  change orders, sub contracts and every signatures row can never be deleted; lines on signed documents are locked.
+- Company countersign on mark_quote_sold = the salesperson.
+- Pass-through fees (permit/HOA): price_book_items/quote_lines.pass_through, cost forced = price, counted in job cost,
+  excluded from commission via commission_base(project). Sales commission is figured after the design credit.
+- Advances (create_advance, admin) and back-charges (create_backcharge, admin or job PM) are recovered automatically from the
+  payee's next payout (trigger recover_from_payout; payouts.gross_amount / recovered_amount).
+- Workers' comp date missing or expired BLOCKS sub payment; city license is a warning (subcontractors.city_license_*).
+- Completion sign-off: create_sign_request('completion', project) -> client signs -> completed_at set (PM closing 1%),
+  office follow-up tasks at 30 and 90 days (call + email).
+- Lead alerts: no contact after 24 business hours (Mon-Fri Pacific) -> task to Tim + office (cron lead-alerts-*).
+- Quotes: "expired" badge after 30 days; daily_reminders marks sent quotes declined at 90 days and the lead lost.
+- sub_scorecard view (jobs, late items, punch, callbacks, back-charges); sales_goals (monthly, set by Tim) + sales_vs_goal
+  on the Reports page; schedule_conflicts() warns about double-booking (e.g. Mark) when booking a consultation.
+- PMs can type the sub's agreed (lower) cost on change order lines. Credit COs do not reduce commission (option later).
+- Not built yet: credit-CO commission option, Zoho calendar feed (ICS), Spanish sub pages, Jobber import + AI receptionist
+  intake, warranty links/contract text from Jobber quotes, design change hourly rate (Tim has it in a Cowork skill),
+  QuickBooks per company (bank/QB file question unanswered).
 
 ## Live database
 - Supabase project `fivestarcapital`, ref `vthbsuwaeapizefqipjp` (us-east-1).

@@ -189,9 +189,9 @@ export async function loadProjects(): Promise<ProjectView[]> {
 }
 
 export async function loadPriceBook(): Promise<PriceBookItem[]> {
-  const { data, error } = await supabase.from("price_book_items").select("id, name, unit, unit_cost, unit_price, trade").eq("active", true).order("name");
+  const { data, error } = await supabase.from("price_book_items").select("id, name, unit, unit_cost, unit_price, trade, pass_through").eq("active", true).order("name");
   if (error) throw new Error(error.message);
-  return (data ?? []).map((r: Row) => ({ id: r.id, name: r.name, unit: r.unit, unitCost: Number(r.unit_cost), unitPrice: Number(r.unit_price), trade: r.trade ?? "" }));
+  return (data ?? []).map((r: Row) => ({ id: r.id, name: r.name, unit: r.unit, unitCost: Number(r.unit_cost), unitPrice: Number(r.unit_price), trade: r.trade ?? "", passThrough: !!r.pass_through }));
 }
 
 export async function loadSubcontractors(): Promise<SubOption[]> {
@@ -358,18 +358,18 @@ export async function createProject(np: NewProject): Promise<string> {
 
 export interface QLine {
   key: string; itemId?: string; description: string; quantity: number; unit: string; unitCost: number; unitPrice: number;
-  trade?: string; isOption: boolean; optionSelected: boolean; subId?: string; milestoneKey?: string;
+  trade?: string; isOption: boolean; optionSelected: boolean; subId?: string; milestoneKey?: string; passThrough?: boolean;
 }
 export interface QSection { key: string; name: string; lines: QLine[] }
 export interface QMilestone { key: string; name: string; amount: number; isDeposit: boolean }
 export interface QuoteDraft {
   quoteId?: string; status: string; sections: QSection[]; exclusions: string[]; milestones: QMilestone[];
-  checklist?: Record<string, boolean>; client65?: boolean;
+  checklist?: Record<string, boolean>; client65?: boolean; sentAt?: string;
 }
 
 export async function loadQuote(projectId: string): Promise<QuoteDraft> {
   const { data: quotes, error } = await supabase.from("quotes")
-    .select("id, status, created_at, contract_checklist, client_is_65_plus, quote_sections(id, name, sort), quote_lines(*), quote_exclusions(text)")
+    .select("id, status, created_at, sent_at, contract_checklist, client_is_65_plus, quote_sections(id, name, sort), quote_lines(*), quote_exclusions(text)")
     .eq("project_id", projectId).eq("kind", "install").neq("status", "superseded")
     .order("created_at", { ascending: false }).limit(1);
   if (error) throw new Error(error.message);
@@ -383,14 +383,14 @@ export async function loadQuote(projectId: string): Promise<QuoteDraft> {
   const toQ = (l: Row): QLine => ({
     key: l.id, itemId: l.price_book_item_id ?? undefined, description: l.description, quantity: Number(l.quantity), unit: l.unit,
     unitCost: Number(l.unit_cost), unitPrice: Number(l.unit_price), trade: l.trade ?? undefined, isOption: l.is_option,
-    optionSelected: l.option_selected, subId: l.subcontractor_id ?? undefined, milestoneKey: l.milestone_id ?? undefined,
+    optionSelected: l.option_selected, subId: l.subcontractor_id ?? undefined, milestoneKey: l.milestone_id ?? undefined, passThrough: !!l.pass_through,
   });
   const sections: QSection[] = (q.quote_sections ?? []).sort((a: Row, b: Row) => a.sort - b.sort)
     .map((sec: Row) => ({ key: sec.id, name: sec.name, lines: lines.filter((l) => l.section_id === sec.id).map(toQ) }));
   const loose = lines.filter((l) => !l.section_id);
   if (loose.length) sections.push({ key: "loose", name: "Other", lines: loose.map(toQ) });
   return { quoteId: q.id, status: q.status, sections, exclusions: (q.quote_exclusions ?? []).map((e: Row) => e.text), milestones,
-    checklist: q.contract_checklist ?? {}, client65: !!q.client_is_65_plus };
+    checklist: q.contract_checklist ?? {}, client65: !!q.client_is_65_plus, sentAt: q.sent_at ?? undefined };
 }
 
 /** Saves a draft quote (replaces its sections, lines, exclusions and the project's payment schedule). */
@@ -421,7 +421,7 @@ export async function saveQuote(projectId: string, d: QuoteDraft): Promise<strin
         quote_id: quoteId, section_id: r.data!.id, price_book_item_id: l.itemId ?? null, description: l.description,
         quantity: l.quantity, unit: l.unit, unit_cost: l.unitCost, unit_price: l.unitPrice, trade: l.trade ?? null,
         is_option: l.isOption, option_selected: l.optionSelected, subcontractor_id: l.subId ?? null,
-        milestone_id: l.milestoneKey ? msIds.get(l.milestoneKey) ?? null : null, sort: j,
+        milestone_id: l.milestoneKey ? msIds.get(l.milestoneKey) ?? null : null, sort: j, pass_through: !!l.passThrough,
       }))));
     }
   }
@@ -439,7 +439,7 @@ export async function markQuoteSold(quoteId: string) {
 
 export const signUrl = (token: string) => `https://fivestarcapital.vercel.app/sign/${token}`;
 
-export async function createSignLink(type: "sub_contract" | "change_order", id: string): Promise<string> {
+export async function createSignLink(type: "sub_contract" | "change_order" | "completion", id: string): Promise<string> {
   const { data, error } = await supabase.rpc("create_sign_request", { p_type: type, p_id: id });
   if (error) throw new Error(error.message);
   return signUrl(data as string);

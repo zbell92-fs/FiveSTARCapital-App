@@ -7,7 +7,7 @@ import { useTheme } from "./theme";
 import { loadCompanyStaff, type Me, type Person, type ProjectView, type StaffOption } from "./data";
 import type { CompanySlug } from "./sampleData";
 import {
-  approvePayout, createClawback, loadPayouts, loadProjectMoney, markPayoutPaid, okayPayout, recordPayment, releaseBonuses,
+  approvePayout, createAdvance, createBackcharge, createClawback, loadPayouts, loadSubNames, loadProjectMoney, markPayoutPaid, okayPayout, recordPayment, releaseBonuses,
   setMilestoneStatus, type PayoutView, type ProjectMoney,
   createDesign, loadDesign, plantingPlanDelivered, recordDesignPayment, type DesignContract,
   payoutChecklist, type CheckItem,
@@ -115,6 +115,7 @@ export function ProjectMoneyTab({ s, project, canEdit, onChanged }: { s: S; proj
 const KIND: Record<string, string> = {
   sub_payment: "Sub payment", sales_commission: "Sales commission", pm_commission: "PM commission", co_commission: "Change order commission",
   co_bonus: "Month-end bonus", design_payout: "Design payout", planting_plan: "Planting plan", clawback: "Clawback",
+  advance: "Advance (comes out of the next payout)", backcharge: "Back-charge (comes out of the next payment)",
 };
 const STAGE: Record<string, string> = {
   pending_trigger: "Waiting for month end", awaiting_pm: "Waiting on PM", awaiting_office: "Waiting on office approval",
@@ -143,7 +144,7 @@ export function PayoutsPage({ s, me, company, people, projects }: { s: S; me: Me
 
   const forPm = here.filter((p) => p.status === "awaiting_pm" && (p.pmId === me.id || isAdmin));
   const forOffice = isAdmin ? here.filter((p) => p.status === "awaiting_office") : [];
-  const toPay = isAdmin ? here.filter((p) => p.status === "approved" && p.kind !== "clawback") : [];
+  const toPay = isAdmin ? here.filter((p) => p.status === "approved" && p.kind !== "clawback" && p.kind !== "backcharge") : [];
   const bonuses = here.filter((p) => p.kind === "co_bonus" && p.status === "pending_trigger");
   const mine = list.filter((p) => p.payeeProfileId === me.id);
   const sum = (xs: PayoutView[]) => xs.reduce((a, p) => a + p.amount, 0);
@@ -208,7 +209,14 @@ export function PayoutsPage({ s, me, company, people, projects }: { s: S; me: Me
         </View>
       )}
 
-      {isAdmin && <Clawback s={s} people={people} projects={projects} onSave={(pid, proj, amt, note) => run(() => createClawback(pid, proj, amt, note), "Clawback recorded")} />}
+      {(isAdmin || me.roles.includes("pm")) && (
+        <Adjustments s={s} isAdmin={isAdmin} people={people} projects={projects}
+          onSave={(kind, proj, who, amt, note) => run(() =>
+            kind === "clawback" ? createClawback(who.profileId!, proj, amt, note)
+            : kind === "advance" ? createAdvance(proj, who, amt, note)
+            : createBackcharge(proj, who.subId!, amt, note),
+            kind === "clawback" ? "Clawback recorded" : kind === "advance" ? "Advance sent for approval" : "Back-charge recorded")} />
+      )}
 
       <Text style={s.h2}>My commissions</Text>
       {mine.length === 0 && <Text style={s.muted}>Nothing yet.</Text>}
@@ -271,25 +279,57 @@ function Checklist({ s, payoutId }: { s: S; payoutId: string }) {
   );
 }
 
-function Clawback({ s, people, projects, onSave }: { s: S; people: Person[]; projects: ProjectView[]; onSave: (profileId: string, projectId: string, amount: number, note: string) => void }) {
+type AdjKind = "advance" | "backcharge" | "clawback";
+const ADJ: [AdjKind, string, string][] = [
+  ["advance", "Advance", "Money paid ahead to a person or sub. It comes out of their next payout automatically."],
+  ["backcharge", "Back-charge a sub", "What a sub owes for damage. It comes out of their next payment automatically."],
+  ["clawback", "Clawback", "Take back commission already earned (manual, needs a note)."],
+];
+
+function Adjustments({ s, isAdmin, people, projects, onSave }: { s: S; isAdmin: boolean; people: Person[]; projects: ProjectView[];
+  onSave: (kind: AdjKind, projectId: string, who: { profileId?: string; subId?: string }, amount: number, note: string) => void }) {
   const theme = useTheme();
-  const [open, setOpen] = useState(false);
-  const [who, setWho] = useState<string | undefined>();
+  const [kind, setKind] = useState<AdjKind | null>(null);
+  const [subs, setSubs] = useState<{ id: string; name: string }[]>([]);
+  const [who, setWho] = useState<{ profileId?: string; subId?: string }>({});
   const [find, setFind] = useState("");
   const [proj, setProj] = useState<string | undefined>();
   const [amt, setAmt] = useState("");
   const [note, setNote] = useState("");
-  if (!open) return <Pressable onPress={() => setOpen(true)}><Text style={[s.link, { marginTop: 16 }]}>Record a clawback…</Text></Pressable>;
-  const matches = find ? people.filter((p) => p.name.toLowerCase().includes(find.toLowerCase())).slice(0, 6) : [];
+  useEffect(() => { if (kind) loadSubNames().then(setSubs).catch(() => setSubs([])); }, [kind]);
+  const kinds = ADJ.filter(([k]) => isAdmin || k === "backcharge");
+  if (!kind) return (
+    <View style={[s.rowWrap, { marginTop: 16 }]}>
+      {kinds.map(([k, label]) => <Pressable key={k} onPress={() => { setKind(k); setWho({}); }}><Text style={[s.link, { marginRight: 18 }]}>{label}…</Text></Pressable>)}
+    </View>
+  );
+  const allowPeople = kind !== "backcharge", allowSubs = kind !== "clawback";
+  const q = find.toLowerCase();
+  const matches = find ? [
+    ...(allowPeople ? people.filter((p) => p.name.toLowerCase().includes(q)).map((p) => ({ key: `p${p.id}`, name: p.name, who: { profileId: p.id } })) : []),
+    ...(allowSubs ? subs.filter((x) => x.name.toLowerCase().includes(q)).map((x) => ({ key: `s${x.id}`, name: x.name, who: { subId: x.id } })) : []),
+  ].slice(0, 8) : [];
+  const chosen = who.profileId ? people.find((p) => p.id === who.profileId)?.name : who.subId ? subs.find((x) => x.id === who.subId)?.name : undefined;
+  const [, title, help] = ADJ.find(([k]) => k === kind)!;
+  const ready = !!chosen && !!proj && Number(amt) > 0 && note.trim().length > 0;
   return (
     <View style={[s.card, { marginTop: 16 }]}>
-      <Text style={s.cardTitle}>Clawback</Text>
-      <TextInput style={[s.input, { flex: 0, marginTop: 8 }]} value={find} onChangeText={setFind} placeholder={who ? `Person: ${people.find((p) => p.id === who)?.name}` : "Search person"} placeholderTextColor={theme.textMuted} />
-      <View style={s.rowWrap}>{matches.map((p) => <Pressable key={p.id} onPress={() => { setWho(p.id); setFind(""); }} style={[s.chip, { marginTop: 6 }]}><Text style={s.chipText}>{p.name}</Text></Pressable>)}</View>
-      <View style={s.rowWrap}>{projects.slice(0, 10).map((p) => <Pressable key={p.id} onPress={() => setProj(p.id)} style={[s.chip, { marginTop: 6 }, proj === p.id && s.chipOn]}><Text style={[s.chipText, proj === p.id && s.chipTextOn]}>{p.client}</Text></Pressable>)}</View>
-      <TextInput style={[s.input, { flex: 0, marginTop: 8 }]} keyboardType="numeric" value={amt} onChangeText={setAmt} placeholder="Amount to claw back ($)" placeholderTextColor={theme.textMuted} />
-      <TextInput style={[s.input, { flex: 0, marginTop: 8 }]} value={note} onChangeText={setNote} placeholder="Why (required)" placeholderTextColor={theme.textMuted} />
-      <Pressable style={s.button} onPress={() => who && proj && Number(amt) > 0 && onSave(who, proj, Math.round(Number(amt) * 100), note)}><Text style={s.buttonText}>Record clawback</Text></Pressable>
+      <View style={s.titleRow}>
+        <Text style={s.cardTitle}>{title}</Text>
+        <Pressable onPress={() => setKind(null)}><Text style={s.link}>Cancel</Text></Pressable>
+      </View>
+      <Text style={s.muted}>{help}</Text>
+      <TextInput style={[s.input, { flex: 0, marginTop: 8 }]} value={find} onChangeText={setFind}
+        placeholder={chosen ? `Paid to: ${chosen}` : allowPeople && allowSubs ? "Search person or sub" : allowSubs ? "Search sub" : "Search person"} placeholderTextColor={theme.textMuted} />
+      <View style={s.rowWrap}>{matches.map((m) => <Pressable key={m.key} onPress={() => { setWho(m.who); setFind(""); }} style={[s.chip, { marginTop: 6 }]}><Text style={s.chipText}>{m.name}</Text></Pressable>)}</View>
+      <Text style={[s.statLabel, { marginTop: 8 }]}>Job</Text>
+      <View style={s.rowWrap}>{projects.slice(0, 12).map((p) => <Pressable key={p.id} onPress={() => setProj(p.id)} style={[s.chip, { marginTop: 6 }, proj === p.id && s.chipOn]}><Text style={[s.chipText, proj === p.id && s.chipTextOn]}>{p.client}</Text></Pressable>)}</View>
+      <TextInput style={[s.input, { flex: 0, marginTop: 8 }]} keyboardType="numeric" value={amt} onChangeText={setAmt} placeholder="Amount ($)" placeholderTextColor={theme.textMuted} />
+      <TextInput style={[s.input, { flex: 0, marginTop: 8 }]} value={note} onChangeText={setNote} placeholder="What it's for (required)" placeholderTextColor={theme.textMuted} />
+      <Pressable style={[s.button, !ready && { opacity: 0.5 }]} disabled={!ready}
+        onPress={() => { onSave(kind, proj!, who, Math.round(Number(amt) * 100), note.trim()); setKind(null); setAmt(""); setNote(""); setWho({}); }}>
+        <Text style={s.buttonText}>Save {title.toLowerCase()}</Text>
+      </Pressable>
     </View>
   );
 }

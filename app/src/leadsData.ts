@@ -72,3 +72,9 @@ export async function convertLead(company: CompanySlug, lead: Lead): Promise<str
 export async function markQuoteSent(quoteId: string) {
   must(await supabase.rpc("mark_quote_sent", { p_quote: quoteId }));
 }
+
+/** Anything else this person has within 2 hours of that time, in either company (Mark sells for both). */
+export async function scheduleConflicts(profileId: string, at: string, ignoreLead?: string): Promise<{ company: string; what: string; at: string }[]> {
+  const rows = must(await supabase.rpc("schedule_conflicts", { p_profile: profileId, p_at: at, p_ignore_lead: ignoreLead ?? null })) as Row[];
+  return (rows ?? []).map((r) => ({ company: r.company, what: r.what, at: r.at }));
+}

@@ -1,6 +1,9 @@
 -- Database checks run against a migrated + seeded database. Any failure raises an error.
 \set ON_ERROR_STOP 1
 
+-- Workers' comp is required before any sub payment: give the sample subs a certificate date.
+update subcontractors set insurance_wc_expires = current_date + 365;
+
 -- 1. Client ledger: original 11,250 + 2,840 + 3,900 = 17,990? (pavers 450x25 + concrete 300x20 + sod 1200x3.25)
 do $$ declare r record; begin
   select * into r from project_client_ledger where project_id = '77777777-0000-0000-0000-000000000001';
@@ -609,3 +612,143 @@ select revoke_portal_links('77777777-0000-0000-0000-000000000001'::uuid);
 reset role;
 do $$ begin assert (get_client_portal((select t from portal_tok))) ? 'error', 'revoked link should fail'; end $$;
 \echo 'CLIENT PORTAL CHECKS PASSED'
+
+-- 26. Process questionnaire rules
+-- Privacy: the companies compete; salespeople see only their own clients.
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000009'; -- Erik (Capital)
+do $$ begin
+  assert not exists (select 1 from clients where id = '55555555-0000-0000-0000-000000000001'), 'Capital salesperson must not see a FiveSTAR client';
+  assert not exists (select 1 from properties where client_id = '55555555-0000-0000-0000-000000000001'), 'or their property';
+end $$;
+insert into clients (name) values ('Erik Own Client');
+do $$ begin assert exists (select 1 from clients where name = 'Erik Own Client'), 'creator sees their own new client'; end $$;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000011'; -- Ed (FiveSTAR, not on the sample job)
+do $$ begin
+  assert not exists (select 1 from clients where id = '55555555-0000-0000-0000-000000000001'), 'another FiveSTAR salesperson must not see it either';
+  assert not exists (select 1 from clients where name = 'Erik Own Client'), 'nor Erik''s client';
+end $$;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000013'; -- TJ (sells the sample job)
+do $$ begin assert exists (select 1 from clients where id = '55555555-0000-0000-0000-000000000001'), 'the job''s salesperson sees the client'; end $$;
+-- Deleting: TJ can't delete; signatures can't be deleted even by an admin; signed quote lines are locked.
+delete from clients where id = '55555555-0000-0000-0000-000000000001';
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000002'; -- Shamarie (admin)
+do $$ begin
+  assert exists (select 1 from clients where id = '55555555-0000-0000-0000-000000000001'), 'salesperson delete must not remove the client';
+  assert (select count(*) from clients) >= 3, 'office sees every client';
+end $$;
+delete from signatures;
+update quote_lines set unit_price = unit_price + 1 where quote_id in (select id from quotes where status = 'countersigned');
+reset role;
+do $$ begin
+  assert (select count(*) from signatures) > 0, 'signatures must never be deleted';
+end $$;
+do $$ declare v_before bigint; begin
+  select sum(unit_price) into v_before from quote_lines l join quotes q on q.id = l.quote_id where q.status = 'countersigned';
+  perform set_config('request.jwt.claim.sub', '22222222-0000-0000-0000-000000000002', true);
+  execute 'set local role authenticated';
+  update quote_lines set unit_price = unit_price + 1 where quote_id in (select id from quotes where status = 'countersigned');
+  execute 'reset role';
+  assert (select sum(unit_price) from quote_lines l join quotes q on q.id = l.quote_id where q.status = 'countersigned') = v_before, 'signed quote lines must not change';
+end $$;
+
+-- Pass-through fees: cost = price, and no commission on them.
+do $$ declare q uuid; p uuid; begin
+  select q2.id, q2.project_id into q, p from quotes q2 where q2.project_id = '77777777-0000-0000-0000-000000000001' and q2.status = 'countersigned';
+  insert into quote_lines (quote_id, description, quantity, unit, unit_cost, unit_price, pass_through) values (q, 'City permit', 1, 'ea', 0, 50000, true);
+  assert (select unit_cost from quote_lines where description = 'City permit') = 50000, 'pass-through cost should equal price';
+  assert project_contract(p) - commission_base(p) = 50000, 'commission base should leave out the permit';
+  delete from quote_lines where description = 'City permit';
+end $$;
+
+-- Advances come out of the next payout; back-charges too.
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000002'; -- Shamarie
+select approve_payout(create_advance('77777777-0000-0000-0000-000000000001', '22222222-0000-0000-0000-000000000013', null, 10000, 'Advance before Christmas'));
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000006'; -- Zachary (PM on the job)
+select create_backcharge('77777777-0000-0000-0000-000000000001', '33333333-0000-0000-0000-000000000001', 5000, 'Broke a sprinkler line by the gate');
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000009'; -- Erik can't back-charge on someone else's job
+do $$ begin
+  begin perform create_backcharge('77777777-0000-0000-0000-000000000001', '33333333-0000-0000-0000-000000000001', 5000, 'x'); raise exception 'outsider back-charged';
+  exception when raise_exception then if sqlerrm not like '%PM or an admin%' then raise; end if; end;
+end $$;
+reset role;
+do $$ begin
+  assert payee_balance_owed('22222222-0000-0000-0000-000000000013', null) = 10000, 'TJ owes the advance';
+  assert payee_balance_owed(null, '33333333-0000-0000-0000-000000000001') = 5000, 'DSS owes the back-charge';
+  perform queue_payout('11111111-0000-0000-0000-000000000001', '77777777-0000-0000-0000-000000000001', 'sales_commission', '22222222-0000-0000-0000-000000000013', null, 25000, 'awaiting_office', 'test', 'test-recover-1');
+  assert (select amount from payouts where source_key = 'test-recover-1') = 15000, 'advance should come out of the next payout';
+  assert (select recovered_amount from payouts where source_key = 'test-recover-1') = 10000, 'recovered amount recorded';
+  assert payee_balance_owed('22222222-0000-0000-0000-000000000013', null) = 0, 'advance fully recovered';
+  perform queue_payout('11111111-0000-0000-0000-000000000001', '77777777-0000-0000-0000-000000000001', 'sub_payment', null, '33333333-0000-0000-0000-000000000001', 3000, 'awaiting_pm', 'test', 'test-recover-2');
+  assert (select amount from payouts where source_key = 'test-recover-2') = 0, 'back-charge larger than payout takes it all';
+  assert payee_balance_owed(null, '33333333-0000-0000-0000-000000000001') = 2000, 'rest of the back-charge still owed';
+end $$;
+
+-- Lead not contacted in 24 business hours -> Tim and Shamarie.
+insert into leads (company_id, client_name, source, status, created_at) values ('11111111-0000-0000-0000-000000000001', 'Slow Lead', 'Google', 'new', now() - interval '6 days');
+insert into leads (company_id, client_name, source, status, created_at, consult_at) values ('11111111-0000-0000-0000-000000000001', 'Booked Lead', 'Google', 'new', now() - interval '6 days', now() + interval '1 day');
+do $$ begin
+  assert lead_alerts() = 2, 'one alert each for Tim and Shamarie';
+  assert exists (select 1 from tasks where source = 'lead_alert' and assignee_id = 'aaaaaaaa-1111-1111-1111-111111111111' and title like '%Slow Lead%'), 'Tim alerted';
+  assert exists (select 1 from tasks where source = 'lead_alert' and assignee_id = '22222222-0000-0000-0000-000000000002'), 'Shamarie alerted';
+  assert not exists (select 1 from tasks where source = 'lead_alert' and title like '%Booked Lead%'), 'a booked lead counts as contacted';
+  assert lead_alerts() = 0, 'no repeat alerts';
+end $$;
+
+-- Mark booked by both companies at once.
+insert into leads (company_id, client_name, source, status, salesperson_id, consult_at)
+values ('11111111-0000-0000-0000-000000000001', 'Mark FiveSTAR Consult', 'Referral', 'consult_booked', '22222222-0000-0000-0000-000000000005', date_trunc('day', now()) + interval '3 days 17 hours');
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000002';
+do $$ begin
+  assert (select count(*) from schedule_conflicts('22222222-0000-0000-0000-000000000005', date_trunc('day', now()) + interval '3 days 18 hours')) = 1, 'conflict found';
+  assert (select count(*) from schedule_conflicts('22222222-0000-0000-0000-000000000005', date_trunc('day', now()) + interval '3 days 22 hours')) = 0, 'no conflict 5 hours later';
+end $$;
+
+-- Final walkthrough sign-off completes the job, pays the PM's closing 1%, and books office follow-ups.
+reset role;
+create temp table done_tok (t uuid);
+grant all on done_tok to anon, authenticated;
+delete from payouts where source_key = 'pm3:77777777-0000-0000-0000-000000000001';
+update projects set completed_at = null, status = 'punch_list' where id = '77777777-0000-0000-0000-000000000001';
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000006'; -- Zachary
+insert into done_tok select create_sign_request('completion', '77777777-0000-0000-0000-000000000001');
+reset role;
+set role anon;
+do $$ declare v jsonb; begin
+  v := get_sign_request((select t from done_tok));
+  assert v->>'type' = 'completion' and jsonb_array_length(v->'statements') = 4, 'completion sign-off content';
+  perform sign_document((select t from done_tok), 'Jane Homeowner', true, 'test');
+end $$;
+reset role;
+do $$ begin
+  assert (select completed_at is not null and status = 'complete' from projects where id = '77777777-0000-0000-0000-000000000001'), 'job completed';
+  assert exists (select 1 from payouts where source_key = 'pm3:77777777-0000-0000-0000-000000000001'), 'PM closing 1% queued';
+  assert exists (select 1 from signatures where document_type = 'completion_signoff'), 'signature recorded';
+  assert (select count(*) from tasks where source = 'followup' and project_id = '77777777-0000-0000-0000-000000000001' and assignee_id = '22222222-0000-0000-0000-000000000002') = 2, 'office gets 30 and 90 day follow-ups';
+end $$;
+
+-- Sub scorecard and sales goals.
+insert into sales_goals values ('11111111-0000-0000-0000-000000000001', '22222222-0000-0000-0000-000000000013', date_trunc('month', current_date)::date, 5000000);
+do $$ begin
+  assert (select backcharges from sub_scorecard where subcontractor_id = '33333333-0000-0000-0000-000000000001') = 1, 'scorecard counts back-charges';
+  assert (select goal from sales_vs_goal where profile_id = '22222222-0000-0000-0000-000000000013') = 5000000, 'goal shows';
+end $$;
+\echo 'PROCESS ANSWER CHECKS PASSED'
+
+-- 27. Sales vs goal (Reports page) runs as a signed-in user.
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000002'; -- Shamarie (office)
+do $$ begin
+  assert (select goal from sales_month('11111111-0000-0000-0000-000000000001', current_date) where profile_id = '22222222-0000-0000-0000-000000000013') = 5000000, 'office sees TJ goal';
+  assert (select count(*) from sales_month('11111111-0000-0000-0000-000000000001', current_date)) >= 3, 'office sees every FiveSTAR salesperson';
+end $$;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000011'; -- Ed
+do $$ begin
+  assert (select count(*) from sales_month('11111111-0000-0000-0000-000000000001', current_date)) = 1, 'a salesperson sees only their own row';
+  assert not exists (select 1 from sales_month('11111111-0000-0000-0000-000000000001', current_date) where profile_id = '22222222-0000-0000-0000-000000000013'), 'not TJ''s';
+end $$;
+reset role;
+\echo 'SALES GOAL CHECKS PASSED'
