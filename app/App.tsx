@@ -33,6 +33,7 @@ import { ViewAsBanner, ViewAsPicker } from "./src/ViewAs";
 import { PhotosTab } from "./src/Photos";
 import { CostPanel, ReportsPage } from "./src/Reports";
 import { HQPage, MyCommissionsPage, SalesPage } from "./src/HQ";
+import { ChangeOrdersPage } from "./src/ChangeOrders";
 import { BellLedgerPage, loadMyBellLedgers } from "./src/BellLedger";
 import { RequestPage } from "./src/RequestPage";
 import { Platform } from "react-native";
@@ -41,7 +42,7 @@ import { SignIn } from "./src/SignIn";
 import { makeTheme, ThemeContext, useTheme } from "./src/theme";
 import { makeStyles, type S } from "./src/styles";
 
-type Screen = { name: "home" } | { name: "hq" } | { name: "sales" } | { name: "commissions" } | { name: "bell" } | { name: "reports" } | { name: "leads" } | { name: "payouts" } | { name: "priceBook" } | { name: "subs" } | { name: "team" } | { name: "more" } | { name: "projects" } | { name: "newProject" } | { name: "project"; id: string } | { name: "changeOrder"; id: string } | { name: "quote"; id: string };
+type Screen = { name: "home" } | { name: "hq" } | { name: "sales" } | { name: "commissions" } | { name: "bell" } | { name: "changeOrders" } | { name: "reports" } | { name: "leads" } | { name: "payouts" } | { name: "priceBook" } | { name: "subs" } | { name: "team" } | { name: "more" } | { name: "projects" } | { name: "newProject" } | { name: "project"; id: string } | { name: "changeOrder"; id: string } | { name: "quote"; id: string };
 type Mode = "loading" | "signedOut" | "live" | "sample";
 
 const pct = (v: number | null) => (v === null ? "–" : `${(v * 100).toFixed(1)}%`);
@@ -145,13 +146,13 @@ function App() {
   if (mode === "signedOut") return <SignIn onPreview={startSample} />;
 
   const project = "id" in screen ? projects.find((p) => p.id === screen.id) : undefined;
-  const switchCompany = (c: CompanySlug) => { setCompany(c); setScreen(["home", "hq", "sales", "commissions", "bell", "reports", "leads", "payouts", "subs", "priceBook", "team", "more"].includes(screen.name) ? screen : { name: "projects" }); setToast(null); };
+  const switchCompany = (c: CompanySlug) => { setCompany(c); setScreen(["home", "hq", "sales", "commissions", "bell", "changeOrders", "reports", "leads", "payouts", "subs", "priceBook", "team", "more"].includes(screen.name) ? screen : { name: "projects" }); setToast(null); };
 
-  const NAV: Record<string, Screen["name"]> = { Home: "home", HQ: "hq", Sales: "sales", "My commissions": "commissions", "Bell Landscape": "bell", Reports: "reports", Leads: "leads", Projects: "projects", Payouts: "payouts", Subcontractors: "subs", "Price book": "priceBook", Team: "team", More: "more" };
-  const topLevel = ["home", "hq", "sales", "commissions", "bell", "reports", "leads", "payouts", "subs", "priceBook", "team", "more"];
+  const NAV: Record<string, Screen["name"]> = { Home: "home", HQ: "hq", Sales: "sales", "My commissions": "commissions", "Bell Landscape": "bell", "Change orders": "changeOrders", Reports: "reports", Leads: "leads", Projects: "projects", Payouts: "payouts", Subcontractors: "subs", "Price book": "priceBook", Team: "team", More: "more" };
+  const topLevel = ["home", "hq", "sales", "commissions", "bell", "changeOrders", "reports", "leads", "payouts", "subs", "priceBook", "team", "more"];
   const go = (label: string) => setScreen({ name: NAV[label] ?? "projects" } as Screen);
   const isActive = (label: string) => (label === "Projects" ? !topLevel.includes(screen.name)
-    : label === "More" ? ["more", "hq", "sales", "commissions", "bell", "subs", "priceBook", "team", "leads", "reports"].includes(screen.name) : screen.name === NAV[label]);
+    : label === "More" ? ["more", "hq", "sales", "commissions", "bell", "changeOrders", "subs", "priceBook", "team", "leads", "reports"].includes(screen.name) : screen.name === NAV[label]);
   const isAdminUser = mode === "live" && !!me?.roles.includes("admin");
   const seesHq = mode === "live" && !!me?.roles.some((r) => ["admin", "owner_overview", "office_support"].includes(r));
   const canViewAs = mode === "live" && (!!me?.viewingAs || isAdminUser);
@@ -188,13 +189,14 @@ function App() {
       {screen.name === "reports" && <ReportsPage s={s} company={company} canEdit={mode === "live"} isAdmin={isAdminUser} onOpenProject={(id) => setScreen({ name: "project", id })} />}
       {screen.name === "leads" && <LeadsPage s={s} company={company} canEdit={mode === "live"} wide={wide}
         onOpenProject={async (id) => { await loadLive(); setScreen({ name: "project", id }); }} />}
+      {screen.name === "changeOrders" && <ChangeOrdersPage s={s} wide={wide} projects={projects.filter((p) => p.company === company)} onOpenProject={(id) => setScreen({ name: "project", id })} />}
       {screen.name === "priceBook" && <PriceBookPage s={s} canEdit={mode === "live"} isAdmin={isAdminUser} />}
       {screen.name === "subs" && <SubsPage s={s} canEdit={mode === "live"} isAdmin={isAdminUser} />}
       {screen.name === "team" && <TeamPage s={s} canEdit={mode === "live"} isAdmin={isAdminUser} selfId={me?.id} company={company} />}
       {screen.name === "more" && (
         <View>
           <Text style={s.title}>More</Text>
-          {[...(seesHq ? ["HQ"] : []), "Sales", "My commissions", ...(bellPeople.length ? ["Bell Landscape"] : []), "Leads", "Reports", "Subcontractors", "Price book", ...(isAdminUser ? ["Team"] : [])].map((l) => (
+          {[...(seesHq ? ["HQ"] : []), "Sales", "Change orders", "My commissions", ...(bellPeople.length ? ["Bell Landscape"] : []), "Leads", "Reports", "Subcontractors", "Price book", ...(isAdminUser ? ["Team"] : [])].map((l) => (
             <Pressable key={l} onPress={() => go(l)} style={[s.card, s.titleRow]}><Text style={s.cardTitle}>{l}</Text><Text style={s.muted}>›</Text></Pressable>
           ))}
           {canViewAs && (
@@ -241,7 +243,7 @@ function App() {
 
 
   if (wide) {
-    const nav: [string, boolean][] = [["Home", true], ...(seesHq ? [["HQ", true]] as [string, boolean][] : []), ["Sales", true], ["Leads", true], ["Projects", true], ["Change orders", false], ["Payouts", true], ["My commissions", true], ...(bellPeople.length ? [["Bell Landscape", true]] as [string, boolean][] : []),
+    const nav: [string, boolean][] = [["Home", true], ...(seesHq ? [["HQ", true]] as [string, boolean][] : []), ["Sales", true], ["Leads", true], ["Projects", true], ["Change orders", true], ["Payouts", true], ["My commissions", true], ...(bellPeople.length ? [["Bell Landscape", true]] as [string, boolean][] : []),
       ["Subcontractors", true], ["Price book", true], ...(isAdminUser || mode === "sample" ? [["Team", true]] as [string, boolean][] : []), ["Reports", true]];
     return (
       <ThemeContext.Provider value={theme}>
