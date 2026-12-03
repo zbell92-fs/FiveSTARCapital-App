@@ -1,6 +1,6 @@
 // Company-branded themes, each with light and dark mode. The two companies compete, so they look different in more than color:
-//   FiveSTAR "garden": warm stone canvas, deep green, soft serif display type (Fraunces), round pill shapes, airy light sidebar.
-//   Capital  "ledger": porcelain/charcoal canvas, gold on charcoal, geometric display type (Space Grotesk) with uppercase
+//   FiveSTAR "garden": clean white page, deep green, soft serif display type (Fraunces), round pill shapes, airy light sidebar.
+//   Capital  "ledger": white page with charcoal sidebar, gold on charcoal, geometric display type (Space Grotesk) with uppercase
 //                      tracked labels, tighter corners, dark sidebar with a thin gold marker on the active item.
 import { createContext, useContext } from "react";
 import type { CompanySlug } from "./sampleData";
@@ -51,9 +51,9 @@ const brand: Record<CompanySlug, { light: Mode; dark: Mode; font: Theme["font"];
     radius: { card: 24, control: 999, pill: 999, hero: 28 },
     navStyle: "pill",
     light: {
-      bg: "#f1efe8", surface: "#fffdf8", surfaceAlt: "#e8e5da", border: "#e1ddd0", text: "#1b2119", textMuted: "#5f6a5c",
+      bg: "#ffffff", surface: "#ffffff", surfaceAlt: "#f3f5f1", border: "#e5e8e2", text: "#1b2119", textMuted: "#5f6a5c",
       primary: "#225238", onPrimary: "#ffffff", primarySoft: "#e3ede4", header: "#225238", onHeader: "#ffffff",
-      sidebar: "#f1efe8", onSidebar: "#1b2119", onSidebarMuted: "#5f6a5c", navActiveBg: "#225238", navActiveText: "#ffffff",
+      sidebar: "#ffffff", onSidebar: "#1b2119", onSidebarMuted: "#5f6a5c", navActiveBg: "#225238", navActiveText: "#ffffff",
       hero: "#225238", onHero: "#dcebd9", heroAccent: "#ffffff",
     },
     dark: {
@@ -69,7 +69,7 @@ const brand: Record<CompanySlug, { light: Mode; dark: Mode; font: Theme["font"];
     radius: { card: 12, control: 8, pill: 6, hero: 14 },
     navStyle: "bar",
     light: {
-      bg: "#f3f3f1", surface: "#ffffff", surfaceAlt: "#ebeae6", border: "#e1e0db", text: "#17181b", textMuted: "#62646b",
+      bg: "#ffffff", surface: "#ffffff", surfaceAlt: "#f4f4f2", border: "#e6e6e2", text: "#17181b", textMuted: "#62646b",
       // Gold is light, so it carries dark text for readable contrast.
       primary: "#b8862b", onPrimary: "#17140c", primarySoft: "#f5ecda", header: "#17181b", onHeader: "#e8c77e",
       sidebar: "#17181b", onSidebar: "#f2efe6", onSidebarMuted: "#9b9a94", navActiveBg: "#24262a", navActiveText: "#e8c77e",

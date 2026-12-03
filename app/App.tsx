@@ -42,7 +42,7 @@ import { SignIn } from "./src/SignIn";
 import { makeTheme, ThemeContext, useTheme } from "./src/theme";
 import { makeStyles, type S } from "./src/styles";
 
-type Screen = { name: "home" } | { name: "hq" } | { name: "sales" } | { name: "commissions" } | { name: "bell" } | { name: "changeOrders" } | { name: "reports" } | { name: "leads" } | { name: "payouts" } | { name: "priceBook" } | { name: "subs" } | { name: "team" } | { name: "more" } | { name: "projects" } | { name: "newProject" } | { name: "project"; id: string } | { name: "changeOrder"; id: string } | { name: "quote"; id: string };
+type Screen = { name: "home" } | { name: "hq" } | { name: "sales" } | { name: "commissions" } | { name: "bell" } | { name: "changeOrders" } | { name: "schedule" } | { name: "clients" } | { name: "tasks" } | { name: "invoices" } | { name: "reports" } | { name: "leads" } | { name: "payouts" } | { name: "priceBook" } | { name: "subs" } | { name: "team" } | { name: "more" } | { name: "projects" } | { name: "newProject" } | { name: "project"; id: string } | { name: "changeOrder"; id: string } | { name: "quote"; id: string };
 type Mode = "loading" | "signedOut" | "live" | "sample";
 
 const pct = (v: number | null) => (v === null ? "–" : `${(v * 100).toFixed(1)}%`);
@@ -85,6 +85,7 @@ function App() {
   const [company, setCompany] = useState<CompanySlug>("fivestar");
   const [dark, setDark] = useState(false);
   const [screen, setScreen] = useState<Screen>({ name: "home" });
+  const [setupOpen, setSetupOpen] = useState(false);
   const [bellPeople, setBellPeople] = useState<{ id: string; name: string }[]>([]);
   useEffect(() => { if (mode !== "live" || !me?.id) { setBellPeople([]); return; } loadMyBellLedgers().then(setBellPeople).catch(() => setBellPeople([])); }, [mode, me?.id]);
 
@@ -146,16 +147,28 @@ function App() {
   if (mode === "signedOut") return <SignIn onPreview={startSample} />;
 
   const project = "id" in screen ? projects.find((p) => p.id === screen.id) : undefined;
-  const switchCompany = (c: CompanySlug) => { setCompany(c); setScreen(["home", "hq", "sales", "commissions", "bell", "changeOrders", "reports", "leads", "payouts", "subs", "priceBook", "team", "more"].includes(screen.name) ? screen : { name: "projects" }); setToast(null); };
+  const switchCompany = (c: CompanySlug) => { setCompany(c); setScreen(["home", "hq", "sales", "commissions", "bell", "changeOrders", "schedule", "clients", "tasks", "invoices", "reports", "leads", "payouts", "subs", "priceBook", "team", "more"].includes(screen.name) ? screen : { name: "projects" }); setToast(null); };
 
-  const NAV: Record<string, Screen["name"]> = { Home: "home", HQ: "hq", Sales: "sales", "My commissions": "commissions", "Bell Landscape": "bell", "Change orders": "changeOrders", Reports: "reports", Leads: "leads", Projects: "projects", Payouts: "payouts", Subcontractors: "subs", "Price book": "priceBook", Team: "team", More: "more" };
-  const topLevel = ["home", "hq", "sales", "commissions", "bell", "changeOrders", "reports", "leads", "payouts", "subs", "priceBook", "team", "more"];
+  const NAV: Record<string, Screen["name"]> = { Home: "home", HQ: "hq", Sales: "sales", "My commissions": "commissions", "Bell Landscape": "bell", "Change orders": "changeOrders", Schedule: "schedule", Clients: "clients", Tasks: "tasks", "Invoices & payments": "invoices", Reports: "reports", Leads: "leads", Projects: "projects", Payouts: "payouts", Subcontractors: "subs", "Price book": "priceBook", Team: "team", More: "more" };
+  const topLevel = ["home", "hq", "sales", "commissions", "bell", "changeOrders", "schedule", "clients", "tasks", "invoices", "reports", "leads", "payouts", "subs", "priceBook", "team", "more"];
   const go = (label: string) => setScreen({ name: NAV[label] ?? "projects" } as Screen);
   const isActive = (label: string) => (label === "Projects" ? !topLevel.includes(screen.name)
-    : label === "More" ? ["more", "hq", "sales", "commissions", "bell", "changeOrders", "subs", "priceBook", "team", "leads", "reports"].includes(screen.name) : screen.name === NAV[label]);
+    : label === "More" ? ["more", "hq", "sales", "commissions", "bell", "changeOrders", "schedule", "clients", "invoices", "subs", "priceBook", "team", "leads", "reports"].includes(screen.name) : screen.name === NAV[label]);
   const isAdminUser = mode === "live" && !!me?.roles.includes("admin");
   const seesHq = mode === "live" && !!me?.roles.some((r) => ["admin", "owner_overview", "office_support"].includes(r));
   const canViewAs = mode === "live" && (!!me?.viewingAs || isAdminUser);
+  const myRoles = mode === "live" ? me?.roles ?? [] : ["admin"];
+  const officeUser = myRoles.some((r) => ["admin", "office_support", "receptionist", "owner_overview"].includes(r));
+  const pmUser = myRoles.includes("pm");
+  const salesUser = myRoles.includes("salesperson");
+  // Grouped menu. HQ and Change orders are reached from Home cards and the Projects page.
+  const menu: { title?: string; items: string[]; collapsible?: boolean }[] = [
+    { items: ["Home"] },
+    { title: "Work", items: ["Leads", "Clients", "Projects", "Schedule", "Tasks"] },
+    { title: "Money", items: [...(officeUser || pmUser ? ["Invoices & payments", "Payouts"] : []), "My commissions", ...(bellPeople.length ? ["Bell Landscape"] : [])] },
+    { title: "Numbers", items: [...(salesUser || officeUser ? ["Sales"] : []), "Reports"] },
+    { title: "Setup", collapsible: true, items: ["Subcontractors", "Price book", ...(isAdminUser || mode === "sample" ? ["Team"] : [])] },
+  ];
   const viewAs = async (pid: string, name: string) => {
     setPicking(false);
     try { await startViewAs(pid); await loadLive(); setScreen({ name: "home" }); setToast(`Now viewing as ${name}`); } catch (e: any) { setError(e?.message ?? String(e)); }
@@ -176,7 +189,7 @@ function App() {
       {picking && <ViewAsPicker s={s} people={people} onClose={() => setPicking(false)} onPick={(p) => viewAs(p.id, p.name)} />}
       {toast && <Pressable onPress={() => setToast(null)}><Text style={[s.badge, s.good, { marginBottom: 12 }]}>✓ {toast}</Text></Pressable>}
       {screen.name === "home" && (
-        <Home s={s} wide={wide} me={me} projects={projects.filter((p) => p.company === company)} tasks={tasks} people={people}
+        <Home s={s} wide={wide} me={me} company={company} live={mode === "live"} onGo={go} projects={projects.filter((p) => p.company === company)} tasks={tasks} people={people}
           canEdit={mode === "live"} onOpenProject={(id) => setScreen({ name: "project", id })}
           onAddTask={async (t) => { await addTask(t); setTasks(await loadTasks()); }}
           onToggleTask={async (id, done) => { setTasks(tasks.map((x) => (x.id === id ? { ...x, status: done ? "done" : "open" } : x))); await setTaskDone(id, done); setTasks(await loadTasks()); }}
@@ -189,6 +202,7 @@ function App() {
       {screen.name === "reports" && <ReportsPage s={s} company={company} canEdit={mode === "live"} isAdmin={isAdminUser} onOpenProject={(id) => setScreen({ name: "project", id })} />}
       {screen.name === "leads" && <LeadsPage s={s} company={company} canEdit={mode === "live"} wide={wide}
         onOpenProject={async (id) => { await loadLive(); setScreen({ name: "project", id }); }} />}
+      {["schedule", "clients", "tasks", "invoices"].includes(screen.name) && <Text style={[s.badge, s.notice]}>This page is being built right now.</Text>}
       {screen.name === "changeOrders" && <ChangeOrdersPage s={s} wide={wide} projects={projects.filter((p) => p.company === company)} onOpenProject={(id) => setScreen({ name: "project", id })} />}
       {screen.name === "priceBook" && <PriceBookPage s={s} canEdit={mode === "live"} isAdmin={isAdminUser} />}
       {screen.name === "subs" && <SubsPage s={s} canEdit={mode === "live"} isAdmin={isAdminUser} />}
@@ -196,9 +210,19 @@ function App() {
       {screen.name === "more" && (
         <View>
           <Text style={s.title}>More</Text>
-          {[...(seesHq ? ["HQ"] : []), "Sales", "Change orders", "My commissions", ...(bellPeople.length ? ["Bell Landscape"] : []), "Leads", "Reports", "Subcontractors", "Price book", ...(isAdminUser ? ["Team"] : [])].map((l) => (
-            <Pressable key={l} onPress={() => go(l)} style={[s.card, s.titleRow]}><Text style={s.cardTitle}>{l}</Text><Text style={s.muted}>›</Text></Pressable>
-          ))}
+          {menu.filter((sec) => sec.title).map((sec) => {
+            const items = sec.items.filter((l) => !["Projects", "Tasks"].includes(l));
+            return items.length ? (
+              <View key={sec.title}>
+                <Text style={[s.eyebrow, { marginTop: 14 }]}>{sec.title}</Text>
+                <View style={[s.card, { paddingVertical: 4 }]}>
+                  {items.map((l, i) => (
+                    <Pressable key={l} onPress={() => go(l)} style={[s.titleRow, { paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderColor: theme.border }]}><Text style={s.body1}>{l}</Text><Text style={s.muted}>›</Text></Pressable>
+                  ))}
+                </View>
+              </View>
+            ) : null;
+          })}
           {canViewAs && (
             <Pressable onPress={() => (me?.viewingAs ? stopViewing() : setPicking(true))} style={[s.card, s.titleRow]}>
               <Text style={s.cardTitle}>{me?.viewingAs ? "Stop viewing as" : "View as…"}</Text><Text style={s.muted}>◎</Text>
@@ -243,8 +267,6 @@ function App() {
 
 
   if (wide) {
-    const nav: [string, boolean][] = [["Home", true], ...(seesHq ? [["HQ", true]] as [string, boolean][] : []), ["Sales", true], ["Leads", true], ["Projects", true], ["Change orders", true], ["Payouts", true], ["My commissions", true], ...(bellPeople.length ? [["Bell Landscape", true]] as [string, boolean][] : []),
-      ["Subcontractors", true], ["Price book", true], ...(isAdminUser || mode === "sample" ? [["Team", true]] as [string, boolean][] : []), ["Reports", true]];
     return (
       <ThemeContext.Provider value={theme}>
         <StatusBar style={dark ? "light" : "dark"} />
@@ -263,13 +285,25 @@ function App() {
                 </View>
               )}
             </View>
-            {nav.map(([label, live]) => (
-              <Pressable key={label} disabled={!live} onPress={() => go(label)}
-                style={[s.navRow, isActive(label) && s.navRowOn]}>
-                <Text style={[s.navText, isActive(label) && s.navTextOn, !live && { opacity: 0.55 }]}>{label}</Text>
-                {!live && <Text style={s.soon}>soon</Text>}
-              </Pressable>
-            ))}
+            <ScrollView style={{ flexGrow: 0, flexShrink: 1 }}>
+              {menu.map((sec, k) => {
+                const open = !sec.collapsible || setupOpen || sec.items.some(isActive);
+                return (
+                  <View key={k} style={{ marginTop: sec.title ? 14 : 0 }}>
+                    {sec.title && (
+                      <Pressable disabled={!sec.collapsible} onPress={() => setSetupOpen(!setupOpen)}>
+                        <Text style={{ color: theme.onSidebarMuted, fontSize: 11, fontWeight: "700", paddingHorizontal: 12, paddingBottom: 4, textTransform: "uppercase", letterSpacing: 1 }}>{sec.title}{sec.collapsible ? (open ? "  ▾" : "  ▸") : ""}</Text>
+                      </Pressable>
+                    )}
+                    {open && sec.items.map((label) => (
+                      <Pressable key={label} onPress={() => go(label)} style={[s.navRow, isActive(label) && s.navRowOn]}>
+                        <Text style={[s.navText, isActive(label) && s.navTextOn]}>{label}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                );
+              })}
+            </ScrollView>
             <View style={{ flex: 1 }} />
             {canViewAs && (
               <Pressable onPress={() => (me?.viewingAs ? stopViewing() : setPicking(true))} style={s.navRow}>
@@ -333,7 +367,7 @@ function App() {
           {sampleBanner}
           <ScrollView contentContainerStyle={s.body}>{content}</ScrollView>
           <View style={s.bottomNav}>
-            {(["Home", "Projects", "Payouts", "More"] as const).map((label) => (
+            {(["Home", "Projects", "Tasks", "More"] as const).map((label) => (
               <Pressable key={label} onPress={() => go(label)}
                 style={[s.bottomNavBtn, isActive(label) && s.bottomNavBtnOn]}>
                 <Text style={[s.bottomNavText, isActive(label) && s.bottomNavTextOn]}>{label}</Text>

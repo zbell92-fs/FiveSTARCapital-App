@@ -1100,3 +1100,134 @@ do $$ begin
 end $$;
 delete from bell_ledger_entries; delete from payouts where note = 'bell test';
 \echo 'BELL LEDGER CHECKS PASSED'
+
+-- Per-person dashboards
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000013';   -- TJ, salesperson
+do $$ declare ok boolean := false; begin
+  assert (select role_key from my_dashboard()) = 'salesperson', 'TJ gets the salesperson default';
+  assert (select 'call_list' = any(cards) from my_dashboard()), 'salesperson default has the call list';
+  perform save_my_dashboard(array['my_tasks','my_sales']);
+  assert (select cards from my_dashboard()) = array['my_tasks','my_sales'] and (select custom from my_dashboard()), 'TJ saves his own layout';
+  assert (select count(*) from dashboard_layouts) = 1, 'TJ sees only his own layout';
+  begin perform set_dashboard_default('salesperson', array['my_tasks']); exception when others then ok := true; end;
+  assert ok, 'a salesperson cannot change role defaults';
+end $$;
+set request.jwt.claim.sub = 'aaaaaaaa-1111-1111-1111-111111111111';   -- Tim
+do $$ begin
+  assert (select role_key from my_dashboard()) = 'owner', 'Tim gets the owner default';
+  assert (select count(*) from dashboard_layouts) = 0, 'Tim cannot read TJ''s layout';
+  perform set_dashboard_default('salesperson', array['my_sales','call_list','my_tasks']);
+end $$;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000013';
+do $$ begin
+  perform save_my_dashboard(null);
+  assert (select cards from my_dashboard()) = array['my_sales','call_list','my_tasks'] and not (select custom from my_dashboard()), 'reset goes back to the role default Tim set';
+end $$;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000002';   -- Shamarie
+do $$ begin
+  assert (select role_key from my_dashboard()) = 'office', 'Shamarie gets the office default';
+end $$;
+reset role;
+reset request.jwt.claim.sub;
+\echo 'DASHBOARD CHECKS PASSED'
+
+-- Clients page: company_clients(company) is scoped to one company and to what the person may see.
+insert into clients (id, name, phone, created_by) values
+ ('55555555-0000-0000-0000-0000000000c1', 'LISTCHECK Capital Client', '555-0199', '22222222-0000-0000-0000-000000000009'),
+ ('55555555-0000-0000-0000-0000000000c2', 'LISTCHECK Orphan Capital', null, '22222222-0000-0000-0000-000000000009');
+insert into leads (id, company_id, client_id, source, salesperson_id) values
+ ('56565656-0000-0000-0000-0000000000c1', '11111111-0000-0000-0000-000000000002', '55555555-0000-0000-0000-0000000000c1', 'Google', '22222222-0000-0000-0000-000000000009');
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000013';   -- TJ, FiveSTAR salesperson
+do $$ begin
+  assert (select count(*) from company_clients('11111111-0000-0000-0000-000000000001') where name = 'SAMPLE Jane Homeowner') = 1, 'TJ sees his own client';
+  assert (select count(*) from company_clients('11111111-0000-0000-0000-000000000001') where name like 'LISTCHECK%') = 0, 'TJ does not see Erik''s clients';
+  assert (select count(*) from company_clients('11111111-0000-0000-0000-000000000002')) = 0, 'TJ gets nothing for Capital (not a member)';
+  assert (select (projects->0->>'contract')::bigint from company_clients('11111111-0000-0000-0000-000000000001') where name = 'SAMPLE Jane Homeowner') > 0, 'contract amount is there';
+  assert (select quotes::text not like '%cost%' from company_clients('11111111-0000-0000-0000-000000000001') where name = 'SAMPLE Jane Homeowner'), 'quotes carry price, never cost';
+end $$;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000009';   -- Erik, Capital salesperson
+do $$ begin
+  assert (select count(*) from company_clients('11111111-0000-0000-0000-000000000002') where name like 'LISTCHECK%') = 2, 'Erik sees his lead client and his new client';
+  assert (select jsonb_array_length(leads) from company_clients('11111111-0000-0000-0000-000000000002') where name = 'LISTCHECK Capital Client') = 1, 'Erik sees his lead';
+  assert (select count(*) from company_clients('11111111-0000-0000-0000-000000000002') where name = 'SAMPLE Jane Homeowner') = 0, 'Erik does not see TJ''s client';
+  assert (select count(*) from company_clients('11111111-0000-0000-0000-000000000001')) = 0, 'Erik gets nothing for FiveSTAR';
+end $$;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000002';   -- Shamarie, admin in both
+do $$ begin
+  assert (select count(*) from company_clients('11111111-0000-0000-0000-000000000001') where name = 'SAMPLE Jane Homeowner') = 1, 'office sees the FiveSTAR client under FiveSTAR';
+  assert (select count(*) from company_clients('11111111-0000-0000-0000-000000000002') where name = 'SAMPLE Jane Homeowner') = 0, 'and not under Capital';
+  assert (select count(*) from company_clients('11111111-0000-0000-0000-000000000001') where name like 'LISTCHECK%') = 0, 'Capital clients stay out of FiveSTAR';
+  assert (select count(*) from company_clients('11111111-0000-0000-0000-000000000002') where name like 'LISTCHECK%') = 2, 'office sees Capital clients under Capital';
+end $$;
+reset role;
+reset request.jwt.claim.sub;
+set role anon;
+do $$ declare ok boolean := false; begin
+  begin perform company_clients('11111111-0000-0000-0000-000000000001'); exception when others then ok := true; end;
+  assert ok, 'anon cannot call company_clients';
+end $$;
+reset role;
+delete from leads where id = '56565656-0000-0000-0000-0000000000c1';
+delete from clients where name like 'LISTCHECK%';
+\echo 'LIST PAGE CHECKS PASSED'
+
+-- Projects hub: estimates / designs boards and project notes
+insert into clients (id, name, phone) values ('55555555-0000-0000-0000-0000000000a1', 'HUB Test Client', '555-0199');
+insert into projects (id, company_id, client_id, name, status, salesperson_id) values
+ ('77777777-0000-0000-0000-0000000000a1', '11111111-0000-0000-0000-000000000001', '55555555-0000-0000-0000-0000000000a1',
+  'HUB Front yard', 'quoting', '22222222-0000-0000-0000-000000000011');   -- Ed Benner's job
+insert into quotes (id, project_id, status, kind) values ('88888888-0000-0000-0000-0000000000a1', '77777777-0000-0000-0000-0000000000a1', 'draft', 'install');
+insert into quote_lines (quote_id, description, quantity, unit, unit_cost, unit_price) values
+ ('88888888-0000-0000-0000-0000000000a1', 'Pavers', 100, 'sqft', 1200, 2500);
+insert into design_contracts (id, project_id, designer_id, price) values
+ ('dddddddd-0000-0000-0000-0000000000a1', '77777777-0000-0000-0000-0000000000a1', '22222222-0000-0000-0000-000000000010', 300000);
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000013';   -- TJ, salesperson
+do $$ declare ok boolean := false; begin
+  assert (select count(*) from estimates_board('11111111-0000-0000-0000-000000000001')) >= 1, 'TJ sees his own estimates';
+  assert not exists (select 1 from estimates_board('11111111-0000-0000-0000-000000000001') where salesperson_id is distinct from '22222222-0000-0000-0000-000000000013'),
+    'TJ sees only his own estimates';
+  assert not exists (select 1 from designs_board('11111111-0000-0000-0000-000000000001') where project_id = '77777777-0000-0000-0000-0000000000a1'), 'TJ cannot see Ed''s design';
+  insert into project_notes (project_id, body) values ('77777777-0000-0000-0000-000000000001', 'Client wants a fire pit later');
+  assert exists (select 1 from estimates_board('11111111-0000-0000-0000-000000000001') e
+                  where e.project_id = '77777777-0000-0000-0000-000000000001' and e.notes::text like '%fire pit%'), 'TJ''s note shows on his estimate';
+  begin insert into project_notes (project_id, body) values ('77777777-0000-0000-0000-0000000000a1', 'nosy'); exception when others then ok := true; end;
+  assert ok, 'TJ cannot add notes to Ed''s project';
+end $$;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000009';   -- Erik, Capital salesperson
+do $$ begin
+  assert (select count(*) from estimates_board('11111111-0000-0000-0000-000000000001')) = 0, 'Capital salesperson sees no FiveSTAR estimates';
+end $$;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000010';   -- Paul, designer on the HUB design
+do $$ begin
+  assert (select count(*) from estimates_board('11111111-0000-0000-0000-000000000001')) = 0, 'designer sees no estimates';
+  assert (select count(*) from designs_board('11111111-0000-0000-0000-000000000001')) = 1, 'designer sees only his own design';
+  assert (select price from designs_board('11111111-0000-0000-0000-000000000001')) = 300000, 'design price';
+  assert (select due_concept from designs_board('11111111-0000-0000-0000-000000000001')) = 150000, 'concept stage = 50%';
+  assert (select phone from designs_board('11111111-0000-0000-0000-000000000001')) is null, 'designer does not get the private client phone';
+  insert into project_notes (project_id, body) values ('77777777-0000-0000-0000-0000000000a1', 'Concept meeting moved to Friday');
+  assert (select count(*) from project_notes) = 1, 'designer reads only notes on his design';
+end $$;
+set request.jwt.claim.sub = 'aaaaaaaa-1111-1111-1111-111111111111';   -- Tim
+do $$ begin
+  assert (select amount from estimates_board('11111111-0000-0000-0000-000000000001') where quote_id = '88888888-0000-0000-0000-0000000000a1') = 250000, 'Tim sees Ed''s estimate at price';
+  assert exists (select 1 from estimates_board('11111111-0000-0000-0000-000000000001') where salesperson_id = '22222222-0000-0000-0000-000000000013'), 'Tim sees TJ''s estimates';
+  assert (select phone from estimates_board('11111111-0000-0000-0000-000000000001') where quote_id = '88888888-0000-0000-0000-0000000000a1') = '555-0199', 'office sees the phone';
+  assert (select designer from designs_board('11111111-0000-0000-0000-000000000001') where project_id = '77777777-0000-0000-0000-0000000000a1') = 'Paul Little', 'Tim sees the design';
+  assert (select notes::text from designs_board('11111111-0000-0000-0000-000000000001') where project_id = '77777777-0000-0000-0000-0000000000a1') like '%Friday%', 'design notes show';
+  assert (select count(*) from estimates_board('11111111-0000-0000-0000-000000000002') where project_id = '77777777-0000-0000-0000-0000000000a1') = 0, 'companies stay separate';
+end $$;
+set role anon;
+do $$ declare ok boolean := false; begin
+  begin perform estimates_board('11111111-0000-0000-0000-000000000001'); exception when others then ok := true; end;
+  assert ok, 'anon cannot call estimates_board';
+end $$;
+reset role;
+reset request.jwt.claim.sub;
+delete from project_notes;
+delete from design_contracts where id = 'dddddddd-0000-0000-0000-0000000000a1';
+delete from projects where id = '77777777-0000-0000-0000-0000000000a1';
+delete from clients where id = '55555555-0000-0000-0000-0000000000a1';
+\echo 'PROJECTS HUB CHECKS PASSED'
