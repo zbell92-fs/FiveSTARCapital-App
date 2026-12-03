@@ -47,6 +47,23 @@ Planning docs (source of truth for business rules):
 - Salespeople, PMs, designers and subs are independent contractors: no hour tracking.
 - Salespeople by company: Capital = Erik Peri; FiveSTAR = Ed Benner, Ron Singh, TJ Gagnier;
   Tim Bell and Mark Chester sell for both. Former (not active): Tim Johnson, Cory Littleton.
+- From the Dec 2026 questionnaire (docs/process-answers-round1.md):
+  FiveSTAR and Capital COMPETE: a homeowner who contacts both gets a salesperson from each, and salespeople see only
+  their own clients, leads and jobs. Mark sells for both, so watch for double-booking. Projects never move between companies.
+  Quotes are priced for 30 days and are dead after 90. Repeat clients go back to their previous salesperson.
+  Design is 3 meetings (preliminary, revision, final); later changes are billed at a 2-hour minimum; the client owns the design
+  after the final payment; 100% of the design fee is credited toward the install; the designer is paid whether or not the client builds.
+  Salespeople discount freely as long as job cost stays at or under 60%. Financing is applied for by the client with no dealer fee.
+  No allowances. Permit and HOA fees belong to the client (rebilled if the company pays them). Dump fees and heavy equipment are line items.
+  Subs buy materials and receive deliveries. The PM calls 811. Subs may get money up front at the company's discretion.
+  Sub damage is back-charged to the sub. Subs warranty their work back to the company. Every change order touching a sub's
+  scope needs that sub's sign-off. PMs may price change orders off the price book (cost can be the sub's agreed lower number).
+  Change orders over about $10k can be split into payments. Commission is figured before card or financing fees.
+  Commission advances happen sometimes. Unearned commission follows whoever takes over the job. Shared jobs with Mark are split case by case.
+  Subs sign one agreement per company. Workers' comp is required (no exemptions); a city business license must be on file.
+  Mostly iPhone. Spanish is wanted for subs and some clients. Team calendar is Zoho (wants a calendar subscription feed).
+  Bring over ALL Jobber history. Switch over during the current slow season. The app should replace the HQ dashboard and
+  commission trackers (use the trackers-refresh and ops-meeting skills as the guide).
 - Large-job (> $50k) "midpoint milestone" = first milestone where cumulative billing reaches half the contract (confirmed).
 
 ## Live database
