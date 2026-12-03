@@ -128,6 +128,9 @@ Planning docs (source of truth for business rules):
   shortfall carries. Bonus checks and corrections are bell_ledger_entries.
 - ONLY the ledger's person and the owner (is_owner() = receives_owner_tasks, Tim) can see it: not other admins, not office.
   Nav entry "Bell Landscape" shows only when my_bell_ledgers() returns rows.
+- Until the Jobber cutover Zach marks commissions paid in his OLD tracker (HQ dashboard artifact, ctrk/<his id>/jobs).
+  scripts/bell-tracker-import.py turns a summary of that (same math as the tracker's calc()) into SQL: bell_ledger_entries
+  kind 'commission' keyed by source_key (re-runnable), unticked -> bell_ledgers.excluded, tracker_owed_cents / tracker_synced_at.
 
 ## Live database
 - Supabase project `fivestarcapital`, ref `vthbsuwaeapizefqipjp` (us-east-1).

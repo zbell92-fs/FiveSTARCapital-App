@@ -49,8 +49,12 @@ export function BellLedgerPage({ s, people }: { s: S; people: { id: string; name
     const paid: BellPayment[] = pays.filter((p) => p.status === "paid" && p.paid_on).map((p) => ({
       id: p.id, date: p.paid_on, label: p.label, company: p.company, amount: Number(p.amount), check: p.check_number, counts: !excluded.has(p.id),
     }));
-    const owed = pays.filter((p) => p.status !== "paid").reduce((t, p) => t + Number(p.amount), 0);
-    const man: BellManual[] = manual.map((m) => ({ id: m.id, date: m.entry_date, kind: m.kind, amount: Number(m.amount), note: m.note }));
+    // Commission payments imported from the old tracker (until the switch from Jobber) count like app payouts.
+    manual.filter((m) => m.kind === "commission").forEach((m) => paid.push({
+      id: m.id, date: m.entry_date, label: m.note ?? "Commission", company: m.company ?? "", amount: Number(m.amount), check: m.check_number, counts: !excluded.has(m.id),
+    }));
+    const owed = pays.filter((p) => p.status !== "paid").reduce((t, p) => t + Number(p.amount), 0) + Number(set.tracker_owed_cents ?? 0);
+    const man: BellManual[] = manual.filter((m) => m.kind !== "commission").map((m) => ({ id: m.id, date: m.entry_date, kind: m.kind, amount: Number(m.amount), note: m.note }));
     return bellLedger({ salaryCents: Number(set.salary_cents), carCents: Number(set.car_cents), start: set.start_date }, paid, man, iso(new Date()), owed);
   }, [set, pays, manual]);
 
@@ -90,6 +94,11 @@ export function BellLedgerPage({ s, people }: { s: S; people: { id: string; name
         {name}'s payback ledger. Bell Landscape pays the salary and car payment; Capital and FiveSTAR commissions pay it back one quarter at a time.
         Whatever is ahead at the end of a quarter is the quarterly bonus; a shortfall carries into the next quarter. Only {name.split(" ")[0]} and Tim can see this page.
       </Text>
+      {set.tracker_synced_at && (
+        <Text style={[s.badge, s.info]}>
+          Commission payments come from the old commission tracker until the switch from Jobber (last imported {new Date(set.tracker_synced_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}). Mark payments paid there for now.
+        </Text>
+      )}
       {people.length > 1 && (
         <View style={[s.rowWrap, { gap: 6, marginTop: 8 }]}>
           {people.map((p) => <Pressable key={p.id} onPress={() => setWho(p.id)} style={[s.chip, who === p.id && s.chipOn]}><Text style={[s.chipText, who === p.id && s.chipTextOn]}>{p.name}</Text></Pressable>)}

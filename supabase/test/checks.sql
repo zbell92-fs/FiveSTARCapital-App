@@ -1089,5 +1089,14 @@ reset request.jwt.claim.sub;
 do $$ begin
   assert (select salary_cents from bell_ledgers where profile_id = '22222222-0000-0000-0000-000000000006') = 600000, 'Shamarie''s update did nothing';
 end $$;
+insert into bell_ledger_entries (profile_id, kind, entry_date, amount, note, company, check_number, source_key)
+values ('22222222-0000-0000-0000-000000000006', 'commission', current_date, 16782, 'Kirwan · Start', 'FiveSTAR Landscape', '45872', 'jx-m1')
+on conflict (profile_id, source_key) where source_key is not null do update set amount = excluded.amount;
+insert into bell_ledger_entries (profile_id, kind, entry_date, amount, note, company, check_number, source_key)
+values ('22222222-0000-0000-0000-000000000006', 'commission', current_date, 16800, 'Kirwan · Start', 'FiveSTAR Landscape', '45872', 'jx-m1')
+on conflict (profile_id, source_key) where source_key is not null do update set amount = excluded.amount;
+do $$ begin
+  assert (select count(*) from bell_ledger_entries where source_key = 'jx-m1') = 1 and (select amount from bell_ledger_entries where source_key = 'jx-m1') = 16800, 'tracker re-import updates in place';
+end $$;
 delete from bell_ledger_entries; delete from payouts where note = 'bell test';
 \echo 'BELL LEDGER CHECKS PASSED'
