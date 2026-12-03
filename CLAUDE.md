@@ -84,9 +84,43 @@ Planning docs (source of truth for business rules):
 - sub_scorecard view (jobs, late items, punch, callbacks, back-charges); sales_goals (monthly, set by Tim) + sales_vs_goal
   on the Reports page; schedule_conflicts() warns about double-booking (e.g. Mark) when booking a consultation.
 - PMs can type the sub's agreed (lower) cost on change order lines. Credit COs do not reduce commission (option later).
-- Not built yet: credit-CO commission option, Zoho calendar feed (ICS), Spanish sub pages, Jobber import + AI receptionist
-  intake, warranty links/contract text from Jobber quotes, design change hourly rate (Tim has it in a Cowork skill),
-  QuickBooks per company (bank/QB file question unanswered).
+- Built since (Dec 7 migrations): QuickBooks CSV export per company (qb_export; each company has its own QuickBooks),
+  credit-CO commission option (companies.credit_cos_reduce_commission, off), projects.no_commission (admin only),
+  design changes billed $150/hr with a 2-hour minimum (bill_design_change; designer 60% as "additional"), Spanish toggle on
+  /sign pages (?lang=es; English controls), website/receptionist lead intake (/request/<slug>, submit_request with honeypot,
+  IP limits, intake key), Zoho calendar feed (calendar_feed returns text/calendar via the "*/*" domain), Jobber CSV import
+  (import_jobber; projects.imported; triggers skip while app.importing = 'on'; WIP uses project_cost_summary which excludes
+  imported jobs, project_cost_summary_all includes them), company contract/design terms + warranty_url
+  (get_client_portal / get_sign_request wrap *_base functions: future changes go in *_base, or in the wrapper for 'quote').
+- Anon-callable set is now: get_sign_request, sign_document, get_client_portal, portal_request, submit_request,
+  get_request_page, calendar_feed.
+
+## HQ, sales, commissions, ops meeting (20261207000600_hq_dashboard.sql, app/src/HQ.tsx)
+- Replaces the Jobber-fed HQ dashboard and commission trackers. sees_company_numbers(company) = admin, owner_overview,
+  office_support. hq_summary / hq_jobs (flags: cost_over_60, no_cost, no_sub, sub_unsigned, cost_differs, no_job_walk, no_pm,
+  co_unsigned, credit_no_backcharge, needs_update 14d, no_salesperson, ready_to_close, on_hold).
+- Sales page: sales_report (salespeople see only their own row), call_list (+ quote_calls "called" tick), stale_drafts,
+  sales_log (printable, never commission). My commissions: payee's payouts by job; mark_payout_received.
+- Ops meeting mode: meeting_notes, action items = tasks with source 'meeting', set_project_flags (hold / ready to close ->
+  close-out tasks for Shamarie), ops_recap -> recap text + mailto to profiles.receives_ops_recap (company_emails first).
+
+## California contract (20261207000700_contracts.sql, app/src/Contract.tsx, ContractSettings.tsx; docs/contract-compliance.md)
+- contract_document(quote) builds the home improvement contract in statutory order (dates, price, down payment + notice,
+  progress schedule + notice, description, exclusions, incorporated docs, CO note, SB 517 subcontractor Yes + disclaimer,
+  insurance, company terms, lien warning, CSLB notice, 3-day / 5-day (65+) right to cancel, Notice of Cancellation x2).
+- Notice wording lives in legal_texts (versioned, {placeholders}); EVERY text starts NOT VERIFIED (reconstructed from research;
+  leginfo/cslb were unreachable). An admin must check each word for word and mark it verified (Team page). Never edit
+  wording in code.
+- contract_readiness(quote): dates, salesperson HIS registration for that company (his_registrations; officers exempt),
+  company address/cancel email (AB 1327)/license, insurance, deposit cap, schedule total (blocking); phase descriptions and
+  verified wording (warnings). Blocking items stop create_sign_request('quote') and mark_quote_sold (trigger guard_quote_sold).
+- Client e-signs the install contract at /sign/<token> (type 'quote') -> quotes.status client_signed + countersign task for
+  the salesperson; contract_snapshot stores the exact contract at signing. Change orders carry payment_effect /
+  schedule_effect and show the CO note + SB 517 disclaimer on the sign page.
+- Still open: verify wording; Spanish contract text; block scheduling during the cancellation period; signed PDF copy
+  emailed at signing; lien release forms; real subcontract terms (docs/contract-compliance.md section e).
+- Quote presentation ideas (public /quote page, options, good/better/best, deposit payment, view tracking):
+  docs/quote-design-research.md.
 
 ## Live database
 - Supabase project `fivestarcapital`, ref `vthbsuwaeapizefqipjp` (us-east-1).
@@ -161,15 +195,19 @@ Planning docs (source of truth for business rules):
 - Vercel deployment protection: production domain public, deployment URLs/previews protected.
 
 ## Design
-- Theme: company-branded, either/or (no combined view in the app shell). FiveSTAR = green #225238,
-  Capital = gold #b8862b (gold carries dark text for contrast). Light/dark mode toggle, saved per device.
-  Tokens live in `app/src/theme.ts`; screens must use theme tokens, never hard-coded colors.
+- Theme: company-branded, either/or (no combined view in the app shell). The companies compete, so they differ beyond color
+  (tokens in `app/src/theme.ts`: palette, font.display/label, labelUpper, radius, navStyle, sidebar, hero):
+  FiveSTAR "garden" = warm stone canvas, green #225238, Fraunces serif display, round pill shapes, light sidebar with green
+  pill nav, solid green hero. Capital "ledger" = porcelain/charcoal, gold #b8862b on charcoal #17181b (gold carries dark text),
+  Space Grotesk display + uppercase tracked labels, 6-12px corners, dark sidebar with a thin gold marker, charcoal hero with gold
+  number. Fonts load in App.tsx Root (expo-font). Light/dark mode toggle, saved per device.
+  Screens must use theme tokens and the shared styles, never hard-coded colors or fonts.
 - People who work for only one company never see the switcher.
 - Responsive: width >= 1000 uses the desktop shell (left sidebar with brand block + company switch + nav,
   framed content panel, projects as a searchable table, project page = main column + right properties rail);
   narrower screens use the phone layout (branded header, cards, pill tabs). References: Programa, folk, Clerk.
 - Inspiration: yum.design (UI search engine; connected as a claude.ai connector "UI Designs", free = 20 searches/day).
-  Direction drawn from Linear, Shopify, Airtable and Wallet screens: neutral cool-gray (light) / charcoal (dark)
+  Brand split drawn from SuperHi (FiveSTAR) and Mercury / Grafana (Capital). Earlier direction from Linear, Shopify, Airtable and Wallet screens: neutral cool-gray (light) / charcoal (dark)
   backgrounds, big bold titles with tight letter spacing, pill tabs and pill buttons, 20px rounded cards with
   hairline borders, one solid brand-colored hero tile for the key number, large label-over-number stat tiles.
 

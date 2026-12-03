@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, SafeAreaView, ScrollView, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
+import { useFonts } from "expo-font";
+import { Fraunces_600SemiBold } from "@expo-google-fonts/fraunces/600SemiBold";
+import { SpaceGrotesk_600SemiBold } from "@expo-google-fonts/space-grotesk/600SemiBold";
+import { SpaceGrotesk_700Bold } from "@expo-google-fonts/space-grotesk/700Bold";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   changeOrderCommission,
@@ -57,6 +61,8 @@ const portalToken = path.match(/^\/portal\/([0-9a-f-]{36})$/i)?.[1];
 const requestCompany = path.match(/^\/request\/(fivestar|capital)\/?$/i)?.[1]?.toLowerCase();
 
 export default function Root() {
+  // Brand typefaces (FiveSTAR: Fraunces; Capital: Space Grotesk). Screens render right away with system fonts until they load.
+  useFonts({ Fraunces_600SemiBold, SpaceGrotesk_600SemiBold, SpaceGrotesk_700Bold });
   if (signToken) return <SignPage token={signToken} />;
   if (portalToken) return <PortalPage token={portalToken} />;
   if (requestCompany) return <RequestPage company={requestCompany} />;
@@ -270,7 +276,7 @@ function App() {
             <View style={s.userRow}>
               <View style={s.avatar}><Text style={s.avatarText}>{(me?.name ?? "S").slice(0, 1)}</Text></View>
               <View style={{ flex: 1 }}>
-                <Text style={s.navTextOn} numberOfLines={1}>{me?.name ?? "Sample preview"}</Text>
+                <Text style={s.userName} numberOfLines={1}>{me?.name ?? "Sample preview"}</Text>
                 <Pressable onPress={signOut}><Text style={s.link}>{me ? "Sign out" : "Sign in"}</Text></Pressable>
               </View>
             </View>
