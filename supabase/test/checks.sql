@@ -824,3 +824,49 @@ do $$ declare v_dc uuid; v_amt bigint; v_ch uuid; begin
 end $$;
 reset role;
 \echo 'COMMISSION OPTION AND DESIGN CHANGE CHECKS PASSED'
+
+-- 30. Website / receptionist lead intake
+insert into intake_keys (company_id) select id from companies on conflict do nothing;
+reset request.jwt.claim.sub;
+set role anon;
+do $$ begin
+  perform submit_request('fivestar', '{"name": "Web Person", "phone": "(916) 555-0199", "services": "New patio", "source": "Google"}');
+  begin perform submit_request('fivestar', '{"name": "No Contact"}'); assert false, 'needs phone or email';
+  exception when raise_exception then null; end;
+  begin perform submit_request('fivestar', '{"name": "Bad Key", "phone": "9165550100"}', gen_random_uuid()); assert false, 'bad key refused';
+  exception when raise_exception then null; end;
+  perform submit_request('fivestar', '{"name": "Bot", "phone": "1", "website": "http://spam"}');
+  assert (get_request_page('capital')->>'company') is not null, 'request page info';
+end $$;
+reset role;
+do $$ declare l record; v_key uuid; begin
+  select * into l from leads where client_name = 'Web Person';
+  assert l.salesperson_id is not null and l.channel = 'Website form' and l.source = 'Google' and l.intake_via = 'website', 'website lead saved and assigned';
+  assert exists (select 1 from tasks where source_key = 'intake:' || l.id), 'salesperson gets a call task';
+  assert not exists (select 1 from leads where client_name = 'Bot'), 'honeypot drops bots';
+  -- repeat client goes back to their salesperson (TJ sold the sample job to client 5555...0001)
+  update clients set phone = '916-555-0142' where id = '55555555-0000-0000-0000-000000000001';
+  select key into v_key from intake_keys where company_id = '11111111-0000-0000-0000-000000000001';
+  perform submit_request('fivestar', '{"name": "Returning Client", "phone": "+1 916 555 0142", "notes": "Called the AI line"}', v_key);
+  select * into l from leads where client_name = 'Returning Client';
+  assert l.salesperson_id = '22222222-0000-0000-0000-000000000013', 'repeat client back to TJ';
+  assert l.channel = 'AI receptionist', 'receptionist channel';
+end $$;
+\echo 'LEAD INTAKE CHECKS PASSED'
+
+-- 31. Calendar feed
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000013'; -- TJ
+create temp table cal_tok as select my_calendar_token() as t;
+reset role;
+update leads set consult_at = now() + interval '2 days', salesperson_id = '22222222-0000-0000-0000-000000000013' where client_name = 'Web Person';
+grant select on cal_tok to anon;
+set role anon;
+do $$ declare v text; begin
+  v := convert_from(calendar_feed((select t from cal_tok)), 'UTF8');
+  assert v like 'BEGIN:VCALENDAR%' and v like '%END:VCALENDAR%', 'ics wrapper';
+  assert v like '%Consultation: Web Person%', 'consultation in feed: ' || left(v, 400);
+  assert convert_from(calendar_feed(gen_random_uuid()), 'UTF8') not like '%BEGIN:VEVENT%', 'unknown token has no events';
+end $$;
+reset role;
+\echo 'CALENDAR CHECKS PASSED'

@@ -9,6 +9,7 @@ import {
   convertLead, createLead, LEAD_CHANNELS, LEAD_SOURCES, loadLeads, loadSourceStats, markLeadLost, suggestSalesperson, scheduleConflicts,
   type Lead, type SourceStat,
 } from "./leadsData";
+import { AdminIntake } from "./RequestPage";
 
 const whole = (c: number) => (c / 100).toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const when = (d?: string) => (d ? new Date(d).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "");
@@ -77,6 +78,7 @@ export function LeadsPage({ s, company, canEdit, wide, onOpenProject }: { s: S; 
           </View>
         </View>
       </View>
+      {canEdit && <AdminIntake s={s} company={company} />}
     </View>
   );
 }

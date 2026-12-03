@@ -28,6 +28,7 @@ import { LeadsPage } from "./src/Leads";
 import { ViewAsBanner, ViewAsPicker } from "./src/ViewAs";
 import { PhotosTab } from "./src/Photos";
 import { CostPanel, ReportsPage } from "./src/Reports";
+import { RequestPage } from "./src/RequestPage";
 import { Platform } from "react-native";
 import { supabase } from "./src/supabase";
 import { SignIn } from "./src/SignIn";
@@ -52,10 +53,12 @@ async function writePrefs(p: { company: CompanySlug; dark: boolean }) {
 const path = Platform.OS === "web" && typeof window !== "undefined" ? window.location.pathname : "";
 const signToken = path.match(/^\/sign\/([0-9a-f-]{36})$/i)?.[1];
 const portalToken = path.match(/^\/portal\/([0-9a-f-]{36})$/i)?.[1];
+const requestCompany = path.match(/^\/request\/(fivestar|capital)\/?$/i)?.[1]?.toLowerCase();
 
 export default function Root() {
   if (signToken) return <SignPage token={signToken} />;
   if (portalToken) return <PortalPage token={portalToken} />;
+  if (requestCompany) return <RequestPage company={requestCompany} />;
   return <App />;
 }
 
@@ -786,6 +789,9 @@ function SignLink({ s, canEdit, label, make }: { s: S; canEdit: boolean; label: 
           <View style={[s.row, { marginVertical: 4 }]}>
             <Pressable onPress={copy}><Text style={s.link}>{copied ? "Copied ✓" : "Copy link"}</Text></Pressable>
             <Pressable onPress={() => (globalThis as any).open?.(url, "_blank")}><Text style={[s.link, { marginLeft: 16 }]}>Open</Text></Pressable>
+            <Pressable onPress={() => setUrl(url.includes("?lang=es") ? url.replace("?lang=es", "") : `${url}?lang=es`)}>
+              <Text style={[s.link, { marginLeft: 16 }]}>{url.includes("?lang=es") ? "English link" : "Spanish link (Español)"}</Text>
+            </Pressable>
           </View>
         </View>
       ) : (

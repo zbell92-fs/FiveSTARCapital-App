@@ -5,6 +5,8 @@ import { totals } from "@fsc/core";
 import type { S } from "./styles";
 import { useTheme } from "./theme";
 import type { Me, Person, ProjectView, TaskView } from "./data";
+import { supabase } from "./supabase";
+import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "./config";
 
 const whole = (cents: number) => (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const today = () => new Date().toISOString().slice(0, 10);
@@ -132,6 +134,41 @@ export function Home({ s, wide, me, projects, tasks, people, canEdit, onOpenProj
         </View>
       </View>
       {!canEdit && <Text style={[s.badge, s.notice]}>Sample preview: tasks can't be added or ticked off until you sign in.</Text>}
+      {canEdit && <CalendarFeed s={s} />}
+    </View>
+  );
+}
+
+/** Private calendar link to subscribe to in Zoho Calendar (or iPhone / Google): consultations, job walks, job schedules. */
+function CalendarFeed({ s }: { s: S }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const get = async (fresh = false) => {
+    const { data, error } = await supabase.rpc("my_calendar_token", { p_new: fresh });
+    if (error) return setProblem(error.message);
+    setUrl(`${SUPABASE_URL}/rest/v1/rpc/calendar_feed?p_token=${data}&apikey=${SUPABASE_PUBLISHABLE_KEY}`);
+  };
+  const copy = async () => { try { await (globalThis as any).navigator?.clipboard?.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* ignore */ } };
+  return (
+    <View style={[s.card, { marginTop: 16 }]}>
+      <Pressable onPress={() => { setOpen(!open); if (!url) get(); }}>
+        <Text style={s.cardTitle}>{open ? "▾" : "▸"} My calendar in Zoho</Text>
+      </Pressable>
+      {open && (
+        <View>
+          <Text style={s.muted}>Your consultations, job walks and the schedule of jobs you manage, for both companies. It updates about every hour.</Text>
+          <Text style={[s.statLabel, { marginTop: 8 }]}>Zoho Calendar: Settings → Calendars → Subscribe → URL, then paste this. iPhone: Settings → Calendar → Accounts → Add Subscribed Calendar.</Text>
+          {url && <Text selectable style={[s.prop, { fontSize: 11, marginTop: 6 }]}>{url}</Text>}
+          <View style={s.row}>
+            <Pressable onPress={copy}><Text style={s.link}>{copied ? "Copied ✓" : "Copy link"}</Text></Pressable>
+            <Pressable onPress={() => get(true)}><Text style={[s.link, { marginLeft: 16 }]}>Make a new link (old one stops working)</Text></Pressable>
+          </View>
+          <Text style={s.statLabel}>Keep this link private: anyone with it can see your calendar.</Text>
+          {problem && <Text style={[s.badge, s.warn]}>{problem}</Text>}
+        </View>
+      )}
     </View>
   );
 }

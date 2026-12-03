@@ -6,7 +6,48 @@ import { getSignRequest, signDocument } from "./data";
 import { makeTheme, ThemeContext } from "./theme";
 import { makeStyles } from "./styles";
 
+type Lang = "en" | "es";
+const T = {
+  en: {
+    subAgreement: "Subcontract agreement", walkthrough: "Final walkthrough", changeOrder: (n: any) => `Change order ${n}`,
+    confirming: "What you're confirming", openPunch: "Open punch list items", nonePunch: "None. Everything is finished.",
+    warranty: "Your warranty", soft: (d: string) => `Plants and softscape: through ${d}`, hard: (d: string) => `Hardscape, irrigation and lighting: through ${d}`,
+    scope: "Scope of work", changes: "Changes", credit: "Credit · ", total: "Total", schedule: "Payment schedule",
+    scheduleNote: "Each payment is released when that milestone is complete and approved. Payments can't be released until this agreement is signed.",
+    sign: "Sign", signedBy: (n: string) => `✓ Signed${n ? ` by ${n}` : ""}`, thanks: (c: string) => `Thank you. ${c} has been notified. You can close this page.`,
+    subTerms: (sub: string, c: string) => `By signing, ${sub} agrees to perform the scope above for the total shown, on the payment schedule above, in a workmanlike manner and in line with ${c}'s subcontractor terms, including holding a valid license and insurance.`,
+    doneTerms: (c: string) => `By signing, I confirm the statements above about my project with ${c}.`,
+    coTerms: (c: string) => `By signing, I approve this change to my contract with ${c}. The total above is added to (or credited against) my contract and is due as agreed.`,
+    typeName: "Type your full name", esign: "I agree to sign electronically, and my typed name is my signature.",
+    signing: "Signing…", records: "Signed records include the date, time, name and device for verification.", englishRules: "",
+    dateLocale: "en-US",
+  },
+  es: {
+    subAgreement: "Contrato de subcontratista", walkthrough: "Revisión final", changeOrder: (n: any) => `Orden de cambio ${n}`,
+    confirming: "Lo que usted confirma", openPunch: "Pendientes abiertos", nonePunch: "Ninguno. Todo está terminado.",
+    warranty: "Su garantía", soft: (d: string) => `Plantas y jardinería: hasta el ${d}`, hard: (d: string) => `Construcción, riego e iluminación: hasta el ${d}`,
+    scope: "Alcance del trabajo", changes: "Cambios", credit: "Crédito · ", total: "Total", schedule: "Calendario de pagos",
+    scheduleNote: "Cada pago se libera cuando esa etapa está terminada y aprobada. No se puede liberar ningún pago hasta que este contrato esté firmado.",
+    sign: "Firmar", signedBy: (n: string) => `✓ Firmado${n ? ` por ${n}` : ""}`, thanks: (c: string) => `Gracias. Se le avisó a ${c}. Ya puede cerrar esta página.`,
+    subTerms: (sub: string, c: string) => `Al firmar, ${sub} se compromete a realizar el trabajo descrito arriba por el total indicado, según el calendario de pagos de arriba, con buena calidad de trabajo y de acuerdo con los términos para subcontratistas de ${c}, incluyendo mantener una licencia y seguro vigentes.`,
+    doneTerms: (c: string) => `Al firmar, confirmo lo indicado arriba sobre mi proyecto con ${c}.`,
+    coTerms: (c: string) => `Al firmar, apruebo este cambio a mi contrato con ${c}. El total de arriba se suma a (o se acredita contra) mi contrato y se paga según lo acordado.`,
+    typeName: "Escriba su nombre completo", esign: "Acepto firmar electrónicamente, y mi nombre escrito es mi firma.",
+    signing: "Firmando…", records: "Los registros firmados incluyen la fecha, la hora, el nombre y el dispositivo para verificación.",
+    englishRules: "Las descripciones del trabajo están en inglés. Si hay alguna diferencia, la versión en inglés es la que vale.",
+    dateLocale: "es-US",
+  },
+};
+const startLang = (): Lang => {
+  if (Platform.OS !== "web") return "en";
+  const q = new URLSearchParams(window.location.search).get("lang");
+  if (q === "es" || q === "en") return q;
+  return (navigator.language ?? "").toLowerCase().startsWith("es") ? "es" : "en";
+};
+
 export function SignPage({ token }: { token: string }) {
+  const [lang, setLang] = useState<Lang>(startLang);
+  const L = T[lang];
   const [doc, setDoc] = useState<Record<string, any> | null>(null);
   const [name, setName] = useState("");
   const [agree, setAgree] = useState(false);
@@ -23,12 +64,12 @@ export function SignPage({ token }: { token: string }) {
 
   const isSub = doc.type === "sub_contract";
   const isDone = doc.type === "completion";
-  const day = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+  const day = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(L.dateLocale, { month: "long", day: "numeric", year: "numeric" });
   const signed = done || !!doc.signed_at;
   const sign = async () => {
     setProblem(null); setBusy(true);
     try {
-      await signDocument(token, name, agree, Platform.OS === "web" ? navigator.userAgent : Platform.OS);
+      await signDocument(token, name, agree, `${Platform.OS === "web" ? navigator.userAgent : Platform.OS} [page:${lang}]`);
       setDone(true);
     } catch (e: any) { setProblem(e?.message ?? String(e)); }
     finally { setBusy(false); }
@@ -41,82 +82,90 @@ export function SignPage({ token }: { token: string }) {
           <Text style={s.brandName}>{doc.company}</Text>
           <Text style={s.brandSub}>CSLB #{doc.cslb_license}{doc.company_phone ? ` · ${doc.company_phone}` : ""}</Text>
         </View>
-        <Text style={s.eyebrow}>{isSub ? "Subcontract agreement" : isDone ? "Final walkthrough" : `Change order ${doc.number}`}</Text>
+        <View style={[s.rowWrap, { justifyContent: "flex-end" }]}>
+          {(["en", "es"] as Lang[]).map((k) => (
+            <Pressable key={k} onPress={() => setLang(k)} style={[s.chip, lang === k && s.chipOn]}>
+              <Text style={[s.chipText, lang === k && s.chipTextOn]}>{k === "en" ? "English" : "Español"}</Text>
+            </Pressable>
+          ))}
+        </View>
+        <Text style={s.eyebrow}>{isSub ? L.subAgreement : isDone ? L.walkthrough : L.changeOrder(doc.number)}</Text>
         <Text style={s.title}>{isSub ? doc.subcontractor : doc.title}</Text>
         <Text style={s.muted}>{doc.client} · {doc.project}{doc.address ? ` · ${doc.address}` : ""}</Text>
         {!isSub && doc.reason ? <Text style={[s.body1, { marginTop: 8 }]}>{doc.reason}</Text> : null}
 
         {isDone && (
           <>
-            <Text style={s.h2}>What you're confirming</Text>
+            <Text style={s.h2}>{L.confirming}</Text>
             <View style={s.card}>
               {(doc.statements ?? []).map((t: string, i: number) => <Text key={i} style={[s.body1, { paddingVertical: 4 }]}>• {t}</Text>)}
             </View>
-            <Text style={s.h2}>Open punch list items</Text>
+            <Text style={s.h2}>{L.openPunch}</Text>
             <View style={s.card}>
-              {(doc.open_punch ?? []).length === 0 ? <Text style={s.body1}>None. Everything is finished.</Text>
+              {(doc.open_punch ?? []).length === 0 ? <Text style={s.body1}>{L.nonePunch}</Text>
                 : (doc.open_punch as string[]).map((t, i) => <Text key={i} style={[s.body1, { paddingVertical: 3 }]}>○ {t}</Text>)}
             </View>
             <View style={s.card}>
-              <Text style={s.cardTitle}>Your warranty</Text>
-              <Text style={s.body1}>Plants and softscape: through {day(doc.warranty_softscape_until)}</Text>
-              <Text style={s.body1}>Hardscape, irrigation and lighting: through {day(doc.warranty_hardscape_until)}</Text>
+              <Text style={s.cardTitle}>{L.warranty}</Text>
+              <Text style={s.body1}>{L.soft(day(doc.warranty_softscape_until))}</Text>
+              <Text style={s.body1}>{L.hard(day(doc.warranty_hardscape_until))}</Text>
             </View>
           </>
         )}
-        {!isDone && <Text style={s.h2}>{isSub ? "Scope of work" : "Changes"}</Text>}
+        {!isDone && <Text style={s.h2}>{isSub ? L.scope : L.changes}</Text>}
         {!isDone && <View style={s.card}>
           {(doc.lines ?? []).map((l: any, i: number) => (
             <View key={i} style={[s.titleRow, { paddingVertical: 8 }]}>
               <View style={{ flex: 1 }}>
                 <Text style={s.body1}>{l.description}</Text>
-                <Text style={s.muted}>{Number(l.quantity) < 0 ? "Credit · " : ""}{Math.abs(Number(l.quantity))} {l.unit} × {formatUSD(isSub ? l.unit_cost : l.unit_price)}</Text>
+                <Text style={s.muted}>{Number(l.quantity) < 0 ? L.credit : ""}{Math.abs(Number(l.quantity))} {l.unit} × {formatUSD(isSub ? l.unit_cost : l.unit_price)}</Text>
               </View>
               <Text style={s.money}>{formatUSD(Number(l.total))}</Text>
             </View>
           ))}
           <View style={s.divider} />
-          <View style={s.titleRow}><Text style={s.cardTitle}>Total</Text><Text style={s.money}>{formatUSD(Number(doc.total))}</Text></View>
+          <View style={s.titleRow}><Text style={s.cardTitle}>{L.total}</Text><Text style={s.money}>{formatUSD(Number(doc.total))}</Text></View>
+          {L.englishRules ? <Text style={[s.muted, { marginTop: 8 }]}>{L.englishRules}</Text> : null}
         </View>}
 
         {isSub && (
           <>
-            <Text style={s.h2}>Payment schedule</Text>
+            <Text style={s.h2}>{L.schedule}</Text>
             <View style={s.card}>
               {(doc.milestones ?? []).map((m: any, i: number) => (
                 <View key={i} style={[s.titleRow, { paddingVertical: 6 }]}><Text style={s.body1}>{m.name}</Text><Text style={s.body1}>{formatUSD(Number(m.amount))}</Text></View>
               ))}
-              <Text style={[s.muted, { marginTop: 8 }]}>Each payment is released when that milestone is complete and approved. Payments can't be released until this agreement is signed.</Text>
+              <Text style={[s.muted, { marginTop: 8 }]}>{L.scheduleNote}</Text>
             </View>
           </>
         )}
 
-        <Text style={s.h2}>Sign</Text>
+        <Text style={s.h2}>{L.sign}</Text>
         {signed ? (
           <View style={[s.card, { borderColor: theme.primary }]}>
-            <Text style={s.cardTitle}>✓ Signed{doc.signer_name || name ? ` by ${doc.signer_name || name}` : ""}</Text>
-            <Text style={s.muted}>Thank you. {doc.company} has been notified. You can close this page.</Text>
+            <Text style={s.cardTitle}>{L.signedBy(doc.signer_name || name)}</Text>
+            <Text style={s.muted}>{L.thanks(doc.company)}</Text>
           </View>
         ) : (
           <View style={s.card}>
             <Text style={s.body1}>
               {isSub
-                ? `By signing, ${doc.subcontractor} agrees to perform the scope above for the total shown, on the payment schedule above, in a workmanlike manner and in line with ${doc.company}'s subcontractor terms, including holding a valid license and insurance.`
-                : isDone ? `By signing, I confirm the statements above about my project with ${doc.company}.`
-                : `By signing, I approve this change to my contract with ${doc.company}. The total above is added to (or credited against) my contract and is due as agreed.`}
+                ? L.subTerms(doc.subcontractor, doc.company)
+                : isDone ? L.doneTerms(doc.company)
+                : L.coTerms(doc.company)}
             </Text>
-            <TextInput style={[s.input, { flex: 0, marginTop: 12 }]} value={name} onChangeText={setName} placeholder="Type your full name" placeholderTextColor={theme.textMuted} />
+            <TextInput style={[s.input, { flex: 0, marginTop: 12 }]} value={name} onChangeText={setName} placeholder={L.typeName} placeholderTextColor={theme.textMuted} />
             <Pressable onPress={() => setAgree(!agree)} style={{ flexDirection: "row", gap: 10, alignItems: "center", marginTop: 12 }}>
               <View style={[s.checkbox, agree && s.checkboxOn]}>{agree && <Text style={s.checkmark}>✓</Text>}</View>
-              <Text style={[s.body1, { flex: 1 }]}>I agree to sign electronically, and my typed name is my signature.</Text>
+              <Text style={[s.body1, { flex: 1 }]}>{L.esign}</Text>
             </Pressable>
             {problem && <Text style={[s.badge, s.warn]}>{problem}</Text>}
             <Pressable style={[s.button, busy && { opacity: 0.6 }]} disabled={busy} onPress={sign}>
-              <Text style={s.buttonText}>{busy ? "Signing…" : "Sign"}</Text>
+              <Text style={s.buttonText}>{busy ? L.signing : L.sign}</Text>
             </Pressable>
           </View>
         )}
-        <Text style={[s.muted, { marginTop: 16, fontSize: 12 }]}>Signed records include the date, time, name and device for verification.</Text>
+        <Text style={[s.muted, { marginTop: 16, fontSize: 12 }]}>{L.records}</Text>
       </ScrollView>
     </ThemeContext.Provider>
   );
