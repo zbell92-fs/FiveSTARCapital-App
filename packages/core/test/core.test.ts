@@ -68,8 +68,14 @@ describe("change order commission (real Jobber examples)", () => {
   it("Mouriski lighting: 59.4% cost -> 10% = $400", () => {
     expect(changeOrderCommission(co(4000, 2375)).total).toBe(dollars(400));
   });
-  it("exactly 61% cost still earns 10%", () => {
-    expect(changeOrderCommission(co(1000, 610)).totalRate).toBeCloseTo(0.1);
+  it("61.5% and exactly 62% cost still earn 10%", () => {
+    expect(changeOrderCommission(co(1000, 615)).totalRate).toBeCloseTo(0.1);
+    expect(changeOrderCommission(co(1000, 620)).totalRate).toBeCloseTo(0.1);
+    expect(ownerReviewFlags(co(1000, 620)).flagged).toBe(false);
+  });
+  it("62.5% cost earns nothing and flags the owner", () => {
+    expect(changeOrderCommission(co(1000, 625)).eligible).toBe(false);
+    expect(ownerReviewFlags(co(1000, 625)).flagged).toBe(true);
   });
   it("Mouriski extra plants: 88% cost -> no commission, owner flagged", () => {
     const c = co(1582, 1400);
@@ -81,11 +87,13 @@ describe("change order commission (real Jobber examples)", () => {
     expect(r.immediate).toBe(dollars(200));
     expect(r.monthEndBonus).toBe(dollars(50));
   });
-  it("credits, missing cost, internal and suspiciously low cost earn nothing", () => {
+  it("a low (but present) cost still earns the top tier", () => {
+    expect(changeOrderCommission(co(1000, 100)).totalRate).toBeCloseTo(0.15);
+  });
+  it("credits, missing cost and internal earn nothing", () => {
     expect(changeOrderCommission(co(-300, -150)).eligible).toBe(false);
     expect(changeOrderCommission(co(1000, 0)).eligible).toBe(false);
     expect(changeOrderCommission(co(1000, 400, "internal")).eligible).toBe(false);
-    expect(changeOrderCommission(co(1000, 100)).eligible).toBe(false);
   });
   it("internal change orders are flagged for the owner", () => {
     expect(ownerReviewFlags(co(1000, 400, "internal")).reasons[0]).toMatch(/Absorbed/);

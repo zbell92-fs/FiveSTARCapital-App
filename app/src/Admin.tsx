@@ -282,7 +282,7 @@ export function TeamPage({ s, canEdit, isAdmin, selfId, company }: { s: S; canEd
           <View style={[s.row, { flexWrap: "wrap" }]}>
             <Field s={s} label="CO under 52% cost: rate when paid (%)" value={tierPct(0, "rate")} onChange={(v) => setTier(0, "rate", v)} numeric />
             <Field s={s} label="…plus month-end bonus (%)" value={tierPct(0, "bonusRate")} onChange={(v) => setTier(0, "bonusRate", v)} numeric />
-            <Field s={s} label="CO 52–61% cost: rate (%)" value={tierPct(1, "rate")} onChange={(v) => setTier(1, "rate", v)} numeric />
+            <Field s={s} label="CO 52–62% cost: rate (%)" value={tierPct(1, "rate")} onChange={(v) => setTier(1, "rate", v)} numeric />
           </View>
           <View style={s.row}>
             <Pressable style={s.button} onPress={save}><Text style={s.buttonText}>Save</Text></Pressable>

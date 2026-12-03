@@ -1048,3 +1048,9 @@ do $$ begin
   assert add_business_days('2026-12-04', 3) = '2026-12-09', 'Fri + 3 business days = Wed';
 end $$;
 \echo 'CONTRACT CHECKS PASSED'
+
+-- Change order cutoff is 62% (default and every saved setting).
+do $$ begin
+  assert (select bool_and(co_tiers::text like '%0.62%' and co_tiers::text not like '%0.61%') from commission_settings), 'CO tiers use 62%';
+end $$;
+\echo 'CO CUTOFF CHECKS PASSED'

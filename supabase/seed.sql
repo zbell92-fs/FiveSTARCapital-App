@@ -76,7 +76,7 @@ insert into commission_settings (profile_id, sales_rate) values
  ('22222222-0000-0000-0000-000000000005', 0);     -- Mark Chester: no sales commission
 insert into commission_settings (profile_id, co_tiers) values
  ('22222222-0000-0000-0000-000000000008',
-  '[{"maxCostPct":0.52,"inclusive":false,"rate":0.20,"bonusRate":0.05},{"maxCostPct":0.61,"inclusive":true,"rate":0.20,"bonusRate":0}]');
+  '[{"maxCostPct":0.52,"inclusive":false,"rate":0.20,"bonusRate":0.05},{"maxCostPct":0.62,"inclusive":true,"rate":0.20,"bonusRate":0}]');
 insert into commission_settings (profile_id) values
  ('22222222-0000-0000-0000-000000000006'), ('22222222-0000-0000-0000-000000000007');
 

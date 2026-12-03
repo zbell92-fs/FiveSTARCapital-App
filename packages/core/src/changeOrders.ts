@@ -20,20 +20,18 @@ export interface CommissionTier {
 /** Standard PM tiers (from the current commission tracker script). */
 export const STANDARD_CO_TIERS: CommissionTier[] = [
   { maxCostPct: 0.52, inclusive: false, rate: 0.10, bonusRate: 0.05 }, // under 52%: 15% (10 + 5 bonus)
-  { maxCostPct: 0.61, inclusive: true, rate: 0.10, bonusRate: 0 }, // 52% to 61%: 10%
+  { maxCostPct: 0.62, inclusive: true, rate: 0.10, bonusRate: 0 }, // 52% to 62%: 10%
 ];
 
 /** Scott Armstrong's tiers. Kept as data so rates can change in settings without code changes. */
 export const SCOTT_ARMSTRONG_CO_TIERS: CommissionTier[] = [
   { maxCostPct: 0.52, inclusive: false, rate: 0.20, bonusRate: 0.05 }, // 25% (20 + 5 bonus)
-  { maxCostPct: 0.61, inclusive: true, rate: 0.20, bonusRate: 0 }, // 20%
+  { maxCostPct: 0.62, inclusive: true, rate: 0.20, bonusRate: 0 }, // 20%
 ];
 
 /** Above this cost share the owner is flagged to review (no commission zone). */
-export const OWNER_REVIEW_COST_PCT = 0.61;
+export const OWNER_REVIEW_COST_PCT = 0.62;
 
-/** Below this cost share the cost is probably missing or wrong (tracker skips these). */
-export const SUSPICIOUSLY_LOW_COST_PCT = 0.2;
 
 export type ChangeOrderType = "client_billed" | "internal";
 export type ChangeOrderOrigin = "client" | "sub" | "pm";
@@ -77,7 +75,6 @@ export function changeOrderCommission(
   const t = totals(co.lines);
   if (t.price <= 0) return noCommission("Credits and $0 change orders earn no commission");
   if (t.cost <= 0 || t.costPct === null) return noCommission("No cost entered");
-  if (t.costPct < SUSPICIOUSLY_LOW_COST_PCT) return noCommission("Cost under 20% of price; check the cost before paying commission");
   const tier = findTier(t.costPct, tiers);
   if (!tier) return noCommission(`Cost is ${(t.costPct * 100).toFixed(1)}% of price, over the commission limit`);
   const immediate = applyRate(t.price, tier.rate);
@@ -125,6 +122,6 @@ export function ownerReviewFlags(co: ChangeOrderInput): ReviewFlag {
   const t = totals(co.lines);
   if (co.type === "internal") reasons.push("Absorbed internally (comes out of margin)");
   if (t.costPct !== null && t.costPct > OWNER_REVIEW_COST_PCT)
-    reasons.push(`Cost is ${(t.costPct * 100).toFixed(1)}% of price (over 61%)`);
+    reasons.push(`Cost is ${(t.costPct * 100).toFixed(1)}% of price (over 62%)`);
   return { flagged: reasons.length > 0, reasons };
 }

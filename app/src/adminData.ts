@@ -51,7 +51,7 @@ export interface TeamMember {
   salesRate: number; dockPct: number; coTiers: Tier[];
 }
 export const DEFAULT_TIERS: Tier[] = [
-  { maxCostPct: 0.52, inclusive: false, rate: 0.10, bonusRate: 0.05 }, { maxCostPct: 0.61, inclusive: true, rate: 0.10, bonusRate: 0 },
+  { maxCostPct: 0.52, inclusive: false, rate: 0.10, bonusRate: 0.05 }, { maxCostPct: 0.62, inclusive: true, rate: 0.10, bonusRate: 0 },
 ];
 
 export async function loadTeam(): Promise<TeamMember[]> {
