@@ -199,6 +199,11 @@ reset role;
 \echo 'NEW PROJECT CHECKS PASSED'
 
 -- 15. Quote -> sold: validations, countersignature, sub contracts at cost, milestones, job walk task.
+-- Contract prerequisites (company info, HIS registrations) that the readiness check requires.
+update companies set address = '123 Main St, Sacramento, CA 95814', cancel_email = 'office@example.com', cgl_insurer = 'Test Insurance Co', cgl_phone = '800-555-0100';
+insert into his_registrations (profile_id, company_id, number) values
+  ('22222222-0000-0000-0000-000000000009', '11111111-0000-0000-0000-000000000002', 'HIS 100001'),
+  ('22222222-0000-0000-0000-000000000013', '11111111-0000-0000-0000-000000000001', 'HIS 100002');
 set role authenticated;
 set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000009'; -- Erik, salesperson on the Capital test project
 do $$
@@ -226,6 +231,11 @@ begin
   begin perform mark_quote_sold(qid); raise exception 'sold with bad schedule';
   exception when raise_exception then if sqlerrm not like 'Payment schedule adds up%' then raise; end if; end;
   update payment_milestones set amount = 332500 where id = m2;
+
+  -- refused: no approximate start / completion dates (CA contract requirement)
+  begin perform mark_quote_sold(qid); raise exception 'sold without dates';
+  exception when raise_exception then if sqlerrm not like 'Before this can be sold:%start and completion%' then raise; end if; end;
+  update quotes set approx_start = current_date + 14, approx_completion = current_date + 30 where id = qid;
 
   perform mark_quote_sold(qid);
   assert (select status from quotes where id = qid) = 'countersigned', 'quote not countersigned';
@@ -471,6 +481,7 @@ do $$ declare qid uuid; pid uuid; begin
   update quotes set status = 'sent' where id = qid;
   assert (select count(*) from tasks where source = 'quote_followup' and project_id = pid and status = 'open') = 3, 'expected 3 follow-ups';
   assert (select status from leads where project_id = pid) = 'quoted', 'lead should be quoted';
+  update quotes set approx_start = current_date + 14, approx_completion = current_date + 30 where id = qid;
   perform mark_quote_sold(qid);
   assert (select count(*) from tasks where source = 'quote_followup' and project_id = pid and status = 'open') = 0, 'follow-ups should close when sold';
   assert (select status from leads where project_id = pid) = 'won', 'lead should be won';
@@ -971,3 +982,59 @@ reset role;
 reset request.jwt.claim.sub;
 update projects set on_hold = false, ready_to_close = false, hold_reason = null, hold_on = null;
 \echo 'HQ DASHBOARD CHECKS PASSED'
+
+-- 35. California contract: document, readiness, client e-sign of the install contract, CO notices
+reset request.jwt.claim.sub;
+insert into clients (id, name, email) values ('55555555-0000-0000-0000-000000000035', 'Contract Client', 'cc@example.com');
+insert into projects (id, company_id, client_id, name, salesperson_id, pm_id)
+values ('77777777-0000-0000-0000-000000000035', '11111111-0000-0000-0000-000000000001', '55555555-0000-0000-0000-000000000035', 'Front yard',
+        '22222222-0000-0000-0000-000000000013', '22222222-0000-0000-0000-000000000006');
+insert into quotes (id, project_id, client_is_65_plus) values ('88888888-0000-0000-0000-000000000035', '77777777-0000-0000-0000-000000000035', true);
+insert into payment_milestones (project_id, name, amount, sort, is_deposit, description) values
+  ('77777777-0000-0000-0000-000000000035', 'Deposit', 50000, 0, true, null),
+  ('77777777-0000-0000-0000-000000000035', 'Completion', 950000, 1, false, 'All sod and planting installed');
+insert into quote_lines (quote_id, description, quantity, unit, unit_cost, unit_price, subcontractor_id)
+values ('88888888-0000-0000-0000-000000000035', 'Sod', 5000, 'sqft', 100, 200, '33333333-0000-0000-0000-000000000001');
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000013';
+do $$ declare v jsonb; n int; begin
+  v := quote_contract('88888888-0000-0000-0000-000000000035');
+  assert (v->>'contract_price')::bigint = 1000000 and v->>'cancel_days' = '5', 'price and 5-day cancel for 65+: ' || left(v::text, 300);
+  assert v#>>'{salesperson,his}' = 'HIS 100002', 'HIS number on the contract';
+  assert exists (select 1 from jsonb_array_elements(v->'notices') x where x->>'key' = 'subcontractor_disclaimer'), 'SB 517 disclaimer';
+  assert exists (select 1 from jsonb_array_elements(v->'notices') x where x->>'title' = 'Five-Day Right to Cancel'), 'five-day heading';
+  assert (v->>'all_verified')::boolean = false, 'wording starts unverified';
+  assert not (select ok from contract_readiness('88888888-0000-0000-0000-000000000035') where key = 'dates'), 'dates missing';
+  begin perform create_sign_request('quote', '88888888-0000-0000-0000-000000000035'); assert false, 'link without dates';
+  exception when raise_exception then if sqlerrm not like 'Before the client can sign%' then raise; end if; end;
+  update quotes set approx_start = current_date + 7, approx_completion = current_date + 21 where id = '88888888-0000-0000-0000-000000000035';
+end $$;
+create temp table q_tok as select create_sign_request('quote', '88888888-0000-0000-0000-000000000035') as token;
+reset role;
+grant select on q_tok to anon;
+set role anon;
+do $$ declare v jsonb; begin
+  v := get_sign_request((select token from q_tok));
+  assert v->>'type' = 'quote' and (v#>>'{contract,contract_price}')::bigint = 1000000, 'client sees the contract: ' || left(v::text, 200);
+  assert v::text not like '%unit_cost%', 'no cost on the client contract';
+  perform sign_document((select token from q_tok), 'Contract Client', true, 'test');
+end $$;
+reset role;
+do $$ begin
+  assert (select status from quotes where id = '88888888-0000-0000-0000-000000000035') = 'client_signed', 'client signed';
+  assert exists (select 1 from tasks where source = 'contract_signed' and assignee_id = '22222222-0000-0000-0000-000000000013'), 'countersign task';
+  assert (contract_document('88888888-0000-0000-0000-000000000035')->>'cancel_by')::date = add_business_days(current_date, 5), 'cancel-by date';
+  assert (select contract_snapshot->>'signed_on' is not null from quotes where id = '88888888-0000-0000-0000-000000000035'), 'snapshot kept at signing';
+end $$;
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000013';
+do $$ begin
+  perform mark_quote_sold('88888888-0000-0000-0000-000000000035');
+  assert (select status from quotes where id = '88888888-0000-0000-0000-000000000035') = 'countersigned', 'countersigned after client e-sign';
+end $$;
+reset role;
+reset request.jwt.claim.sub;
+do $$ begin
+  assert add_business_days('2026-12-04', 3) = '2026-12-09', 'Fri + 3 business days = Wed';
+end $$;
+\echo 'CONTRACT CHECKS PASSED'

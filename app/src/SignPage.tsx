@@ -1,4 +1,5 @@
 // Public signing page: /sign/<token>. No login. Subs see their contract at cost; clients see the change order at price.
+import { ContractView, ChangeOrderNotices } from "./Contract";
 import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { formatUSD } from "@fsc/core";
@@ -64,6 +65,7 @@ export function SignPage({ token }: { token: string }) {
 
   const isSub = doc.type === "sub_contract";
   const isDone = doc.type === "completion";
+  const isQuote = doc.type === "quote";
   const day = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(L.dateLocale, { month: "long", day: "numeric", year: "numeric" });
   const signed = done || !!doc.signed_at;
   const sign = async () => {
@@ -71,6 +73,7 @@ export function SignPage({ token }: { token: string }) {
     try {
       await signDocument(token, name, agree, `${Platform.OS === "web" ? navigator.userAgent : Platform.OS} [page:${lang}]`);
       setDone(true);
+      getSignRequest(token).then(setDoc).catch(() => {});
     } catch (e: any) { setProblem(e?.message ?? String(e)); }
     finally { setBusy(false); }
   };
@@ -89,8 +92,10 @@ export function SignPage({ token }: { token: string }) {
             </Pressable>
           ))}
         </View>
-        <Text style={s.eyebrow}>{isSub ? L.subAgreement : isDone ? L.walkthrough : L.changeOrder(doc.number)}</Text>
+        <Text style={s.eyebrow}>{isQuote ? (lang === "es" ? "Contrato" : "Contract") : isSub ? L.subAgreement : isDone ? L.walkthrough : L.changeOrder(doc.number)}</Text>
         <Text style={s.title}>{isSub ? doc.subcontractor : doc.title}</Text>
+        {isQuote && lang === "es" && <Text style={[s.badge, s.notice]}>El contrato está en inglés. Pida a su vendedor una copia en español antes de firmar si la venta fue en español.</Text>}
+        {isQuote && doc.contract && <ContractView s={s} doc={doc.contract} />}
         <Text style={s.muted}>{doc.client} · {doc.project}{doc.address ? ` · ${doc.address}` : ""}</Text>
         {!isSub && doc.reason ? <Text style={[s.body1, { marginTop: 8 }]}>{doc.reason}</Text> : null}
 
@@ -113,8 +118,8 @@ export function SignPage({ token }: { token: string }) {
             </View>
           </>
         )}
-        {!isDone && <Text style={s.h2}>{isSub ? L.scope : L.changes}</Text>}
-        {!isDone && <View style={s.card}>
+        {!isDone && !isQuote && <Text style={s.h2}>{isSub ? L.scope : L.changes}</Text>}
+        {!isDone && !isQuote && <View style={s.card}>
           {(doc.lines ?? []).map((l: any, i: number) => (
             <View key={i} style={[s.titleRow, { paddingVertical: 8 }]}>
               <View style={{ flex: 1 }}>
@@ -127,6 +132,7 @@ export function SignPage({ token }: { token: string }) {
           <View style={s.divider} />
           <View style={s.titleRow}><Text style={s.cardTitle}>{L.total}</Text><Text style={s.money}>{formatUSD(Number(doc.total))}</Text></View>
           {L.englishRules ? <Text style={[s.muted, { marginTop: 8 }]}>{L.englishRules}</Text> : null}
+          {!isSub && <ChangeOrderNotices s={s} doc={doc} />}
         </View>}
 
         {isSub && (
@@ -150,7 +156,9 @@ export function SignPage({ token }: { token: string }) {
         ) : (
           <View style={s.card}>
             <Text style={s.body1}>
-              {isSub
+              {isQuote
+                ? `By typing my name below I sign this home improvement contract with ${doc.company}, including the notices above. I understand I may cancel within ${doc.contract?.cancel_days ?? 3} business days as explained in the Notice of Cancellation, and that I can print or save a complete copy of this contract now.`
+                : isSub
                 ? L.subTerms(doc.subcontractor, doc.company)
                 : isDone ? L.doneTerms(doc.company)
                 : L.coTerms(doc.company)}

@@ -1,4 +1,5 @@
 // Management pages: price book, subcontractors, team.
+import { ContractSettings } from "./ContractSettings";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
 import { formatUSD } from "@fsc/core";
@@ -309,6 +310,7 @@ export function TeamPage({ s, canEdit, isAdmin, selfId, company }: { s: S; canEd
         ))}
       </View>
       {company && <CompanySettings s={s} company={company} />}
+      {company && <ContractSettings s={s} company={company} isAdmin={isAdmin && canEdit} />}
       {company && <JobberImport s={s} company={company} />}
       <DeleteRights s={s} />
     </View>

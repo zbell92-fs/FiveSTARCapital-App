@@ -204,6 +204,8 @@ export interface NewChangeOrder {
   projectId: string;
   title: string;
   reason: string;
+  paymentEffect?: string;
+  scheduleEffect?: string;
   type: "client_billed" | "internal";
   origin: "client" | "sub" | "pm";
   approve: boolean;
@@ -224,6 +226,7 @@ export async function saveChangeOrder(co: NewChangeOrder): Promise<number> {
     type: co.type, origin: co.origin, status: co.approve ? "approved" : "draft",
     sold_by: uid, approved_by: co.approve ? uid : null, approved_at: co.approve ? now : null,
     owner_flagged: co.ownerFlagged,
+    payment_effect: co.paymentEffect?.trim() || null, schedule_effect: co.scheduleEffect?.trim() || null,
   }).select("id").single();
   if (e2) throw new Error(e2.message);
   const { error: e3 } = await supabase.from("change_order_lines").insert(co.lines.map((l) => ({
@@ -362,22 +365,23 @@ export interface QLine {
   trade?: string; isOption: boolean; optionSelected: boolean; subId?: string; milestoneKey?: string; passThrough?: boolean;
 }
 export interface QSection { key: string; name: string; lines: QLine[] }
-export interface QMilestone { key: string; name: string; amount: number; isDeposit: boolean }
+export interface QMilestone { key: string; name: string; amount: number; isDeposit: boolean; description?: string }
 export interface QuoteDraft {
   quoteId?: string; status: string; sections: QSection[]; exclusions: string[]; milestones: QMilestone[];
   checklist?: Record<string, boolean>; client65?: boolean; sentAt?: string;
+  approxStart?: string; approxCompletion?: string; usesSubs?: boolean; incorporatedDocs?: string;
 }
 
 export async function loadQuote(projectId: string): Promise<QuoteDraft> {
   const { data: quotes, error } = await supabase.from("quotes")
-    .select("id, status, created_at, sent_at, contract_checklist, client_is_65_plus, quote_sections(id, name, sort), quote_lines(*), quote_exclusions(text)")
+    .select("id, status, created_at, sent_at, contract_checklist, client_is_65_plus, approx_start, approx_completion, uses_subcontractors, incorporated_docs, quote_sections(id, name, sort), quote_lines(*), quote_exclusions(text)")
     .eq("project_id", projectId).eq("kind", "install").neq("status", "superseded")
     .order("created_at", { ascending: false }).limit(1);
   if (error) throw new Error(error.message);
-  const { data: ms, error: e2 } = await supabase.from("payment_milestones").select("id, name, amount, sort, is_deposit")
+  const { data: ms, error: e2 } = await supabase.from("payment_milestones").select("id, name, amount, sort, is_deposit, description")
     .eq("project_id", projectId).order("sort");
   if (e2) throw new Error(e2.message);
-  const milestones = (ms ?? []).map((m: Row) => ({ key: m.id, name: m.name, amount: Number(m.amount), isDeposit: m.is_deposit }));
+  const milestones = (ms ?? []).map((m: Row) => ({ key: m.id, name: m.name, amount: Number(m.amount), isDeposit: m.is_deposit, description: m.description ?? undefined }));
   const q = quotes?.[0] as Row | undefined;
   if (!q) return { status: "new", sections: [], exclusions: [], milestones };
   const lines: Row[] = (q.quote_lines ?? []).sort((a: Row, b: Row) => a.sort - b.sort);
@@ -391,7 +395,8 @@ export async function loadQuote(projectId: string): Promise<QuoteDraft> {
   const loose = lines.filter((l) => !l.section_id);
   if (loose.length) sections.push({ key: "loose", name: "Other", lines: loose.map(toQ) });
   return { quoteId: q.id, status: q.status, sections, exclusions: (q.quote_exclusions ?? []).map((e: Row) => e.text), milestones,
-    checklist: q.contract_checklist ?? {}, client65: !!q.client_is_65_plus, sentAt: q.sent_at ?? undefined };
+    checklist: q.contract_checklist ?? {}, client65: !!q.client_is_65_plus, sentAt: q.sent_at ?? undefined,
+    approxStart: q.approx_start ?? undefined, approxCompletion: q.approx_completion ?? undefined, usesSubs: q.uses_subcontractors !== false, incorporatedDocs: q.incorporated_docs ?? undefined };
 }
 
 /** Saves a draft quote (replaces its sections, lines, exclusions and the project's payment schedule). */
@@ -410,7 +415,7 @@ export async function saveQuote(projectId: string, d: QuoteDraft): Promise<strin
   const msIds = new Map<string, string>();
   if (d.milestones.length) {
     const r = await supabase.from("payment_milestones").insert(d.milestones.map((m, i) => ({
-      project_id: projectId, name: m.name.trim() || `Payment ${i + 1}`, amount: m.amount, sort: i, is_deposit: m.isDeposit,
+      project_id: projectId, name: m.name.trim() || `Payment ${i + 1}`, amount: m.amount, sort: i, is_deposit: m.isDeposit, description: m.description?.trim() || null,
     }))).select("id, sort");
     must(r); for (const row of r.data ?? []) msIds.set(d.milestones[row.sort as number]!.key, row.id as string);
   }
@@ -427,7 +432,9 @@ export async function saveQuote(projectId: string, d: QuoteDraft): Promise<strin
     }
   }
   if (d.exclusions.length) must(await supabase.from("quote_exclusions").insert(d.exclusions.map((text) => ({ quote_id: quoteId, text }))));
-  must(await supabase.from("quotes").update({ contract_checklist: d.checklist ?? {}, client_is_65_plus: !!d.client65 }).eq("id", quoteId));
+  must(await supabase.from("quotes").update({ contract_checklist: d.checklist ?? {}, client_is_65_plus: !!d.client65,
+    approx_start: d.approxStart || null, approx_completion: d.approxCompletion || null, uses_subcontractors: d.usesSubs !== false,
+    incorporated_docs: d.incorporatedDocs?.trim() || null }).eq("id", quoteId));
   return quoteId!;
 }
 
@@ -440,7 +447,7 @@ export async function markQuoteSold(quoteId: string) {
 
 export const signUrl = (token: string) => `https://fivestarcapital.vercel.app/sign/${token}`;
 
-export async function createSignLink(type: "sub_contract" | "change_order" | "completion", id: string): Promise<string> {
+export async function createSignLink(type: "sub_contract" | "change_order" | "completion" | "quote", id: string): Promise<string> {
   const { data, error } = await supabase.rpc("create_sign_request", { p_type: type, p_id: id });
   if (error) throw new Error(error.message);
   return signUrl(data as string);
@@ -467,3 +474,16 @@ export async function stopViewAs() {
 }
 
 export { COMPANIES };
+
+// ------------------------------------------------------------------ California contract
+export type ReadinessItem = { key: string; label: string; ok: boolean; blocking: boolean };
+export async function loadReadiness(quoteId: string): Promise<ReadinessItem[]> {
+  const { data, error } = await supabase.rpc("contract_readiness", { p_quote: quoteId });
+  if (error) throw new Error(error.message);
+  return (data ?? []) as ReadinessItem[];
+}
+export async function loadContract(quoteId: string): Promise<any> {
+  const { data, error } = await supabase.rpc("quote_contract", { p_quote: quoteId });
+  if (error) throw new Error(error.message);
+  return data;
+}

@@ -607,6 +607,8 @@ function ChangeOrderBuilder({ project, priceBook, subs, tiers, canSave, s, onBac
   const theme = useTheme();
   const [title, setTitle] = useState("");
   const [reason, setReason] = useState("");
+  const [payEffect, setPayEffect] = useState("Due in full when this work is complete");
+  const [schedEffect, setSchedEffect] = useState("No change to the completion date");
   const [origin, setOrigin] = useState<"client" | "sub" | "pm">("client");
   const [lines, setLines] = useState<BuilderLine[]>([]);
   const [itemId, setItemId] = useState(priceBook[0]?.id ?? "");
@@ -653,7 +655,7 @@ function ChangeOrderBuilder({ project, priceBook, subs, tiers, canSave, s, onBac
     setSaving(true);
     try {
       const number = await saveChangeOrder({
-        projectId: project.id, title, reason, type: internal ? "internal" : "client_billed", origin, approve,
+        projectId: project.id, title, reason, paymentEffect: payEffect, scheduleEffect: schedEffect, type: internal ? "internal" : "client_billed", origin, approve,
         ownerFlagged: flags.flagged,
         lines: lines.map((l) => ({ priceBookItemId: l.itemId, description: l.description, quantity: l.quantity, unit: l.unit,
           unitCost: l.unitCost, unitPrice: l.unitPrice, subcontractorId: l.subId })),
@@ -677,6 +679,10 @@ function ChangeOrderBuilder({ project, priceBook, subs, tiers, canSave, s, onBac
         placeholderTextColor={theme.textMuted} />
       <TextInput style={[s.input, { flex: 0, marginTop: 8, minHeight: 64 }]} value={reason} onChangeText={setReason} multiline
         placeholder="Reason or notes (optional)" placeholderTextColor={theme.textMuted} />
+      <Text style={[s.statLabel, { marginTop: 8 }]}>Effect on the payment schedule (required on the client's copy; nothing may be due before the work is done)</Text>
+      <TextInput style={[s.input, { flex: 0 }]} value={payEffect} onChangeText={setPayEffect} placeholderTextColor={theme.textMuted} />
+      <Text style={[s.statLabel, { marginTop: 8 }]}>Effect on the completion date</Text>
+      <TextInput style={[s.input, { flex: 0 }]} value={schedEffect} onChangeText={setSchedEffect} placeholderTextColor={theme.textMuted} />
       <View style={s.rowWrap}>
         {(["client", "sub", "pm"] as const).map((o) => (
           <Pressable key={o} onPress={() => setOrigin(o)} style={[s.chip, { marginTop: 8 }, origin === o && s.chipOn]}>

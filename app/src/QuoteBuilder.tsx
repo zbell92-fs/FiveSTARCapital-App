@@ -6,7 +6,8 @@ import type { S } from "./styles";
 import { useTheme } from "./theme";
 import type { PriceBookItem } from "./sampleData";
 import { markQuoteSent } from "./leadsData";
-import { loadQuote, markQuoteSold, saveQuote, type ProjectView, type QLine, type QMilestone, type QuoteDraft, type SubOption } from "./data";
+import { createSignLink, loadContract, loadQuote, loadReadiness, markQuoteSold, saveQuote, type ProjectView, type QLine, type QMilestone, type QuoteDraft, type ReadinessItem, type SubOption } from "./data";
+import { ContractView } from "./Contract";
 
 const whole = (c: number) => (c / 100).toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const pct = (v: number | null) => (v === null ? "–" : `${(v * 100).toFixed(1)}%`);
@@ -23,13 +24,6 @@ const STANDARD_EXCLUSIONS = [
 ];
 
 // California home improvement contract items (B&P 7159 etc.): confirmed before a quote can be marked sold.
-const CONTRACT_ITEMS: [string, (is65: boolean) => string][] = [
-  ["cancel", (is65) => `Signed contract includes the ${is65 ? "5" : "3"}-business-day Notice of Cancellation${is65 ? " (client is 65 or older)" : ""}`],
-  ["lien", () => "Mechanics Lien Warning is included in the contract"],
-  ["cslb", () => "CSLB notice and the company's license number are on the contract"],
-  ["dates", () => "Approximate start and completion dates are stated"],
-  ["changes", () => "Client knows every change after signing must be in writing and signed by both"],
-];
 
 const asPriced = (l: QLine): PricedLine => ({ id: l.key, description: l.description, quantity: l.quantity, unit: l.unit,
   unitCost: l.unitCost, unitPrice: l.unitPrice, isOption: l.isOption, optionSelected: l.optionSelected });
@@ -43,6 +37,11 @@ export function QuoteBuilder({ s, project, priceBook, subs, canSave, onBack, onS
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ text: string; bad: boolean } | null>(null);
   const [confirmSold, setConfirmSold] = useState(false);
+  const [ready, setReady] = useState<ReadinessItem[] | null>(null);
+  const [contract, setContract] = useState<any | null>(null);
+  const [signLink, setSignLink] = useState<string | null>(null);
+  const refreshReady = (id?: string) => { if (id && canSave) loadReadiness(id).then(setReady).catch(() => setReady(null)); };
+  useEffect(() => { refreshReady(d?.quoteId); }, [d?.quoteId]);
 
   useEffect(() => {
     if (!canSave) { setD({ status: "new", sections: [{ key: key(), name: "Backyard", lines: [] }], exclusions: [], milestones: [] }); return; }
@@ -53,7 +52,7 @@ export function QuoteBuilder({ s, project, priceBook, subs, canSave, onBack, onS
   const allLines = useMemo(() => (d ? d.sections.flatMap((x) => x.lines) : []), [d]);
   const t = totals(allLines.map(asPriced));
   const scheduled = d ? d.milestones.reduce((a, m) => a + m.amount, 0) : 0;
-  const locked = d?.status === "countersigned";
+  const locked = d?.status === "countersigned" || d?.status === "client_signed";
 
   if (!d) return <View style={{ padding: 40 }}><ActivityIndicator color={theme.primary} />{msg && <Text style={[s.badge, s.warn]}>{msg.text}</Text>}</View>;
 
@@ -76,7 +75,7 @@ export function QuoteBuilder({ s, project, priceBook, subs, canSave, onBack, onS
     try {
       const id = await saveQuote(project.id, d);
       const fresh = await loadQuote(project.id);
-      setD(fresh);
+      setD(fresh); refreshReady(id); if (contract) setContract(await loadContract(id));
       setMsg({ text: "Quote saved", bad: false });
       return id;
     } catch (e: any) { setMsg({ text: e?.message ?? String(e), bad: true }); return null; }
@@ -84,7 +83,7 @@ export function QuoteBuilder({ s, project, priceBook, subs, canSave, onBack, onS
   };
 
   const sell = async () => {
-    const id = await save();
+    const id = locked ? d.quoteId ?? null : await save();
     if (!id) return;
     setBusy(true);
     try { await markQuoteSold(id); onSold(); }
@@ -100,7 +99,7 @@ export function QuoteBuilder({ s, project, priceBook, subs, canSave, onBack, onS
           <Text style={s.title}>{locked ? "Sold quote" : "Quote"}</Text>
           <Text style={s.muted}>{project.client} · {project.name}</Text>
         </View>
-        <Text style={[s.statusPill]}>{locked ? "Signed & countersigned" : d.status === "sent" ? "Sent to client" : d.quoteId ? "Draft" : "New"}</Text>
+        <Text style={[s.statusPill]}>{d.status === "countersigned" ? "Signed & countersigned" : d.status === "client_signed" ? "Client signed: countersign" : d.status === "sent" ? "Sent to client" : d.quoteId ? "Draft" : "New"}</Text>
       </View>
       {!locked && d.status === "sent" && d.sentAt && (() => {
         const days = Math.floor((Date.now() - new Date(d.sentAt).getTime()) / 86400000);
@@ -172,12 +171,19 @@ export function QuoteBuilder({ s, project, priceBook, subs, canSave, onBack, onS
       <Text style={s.h2}>Payment schedule</Text>
       <View style={s.card}>
         {d.milestones.map((m, mi) => (
-          <View key={m.key} style={[s.row, { alignItems: "center" }]}>
+          <View key={m.key}>
+          <View style={[s.row, { alignItems: "center" }]}>
             <TextInput editable={!locked && !m.isDeposit} style={[s.input, { flex: 2 }]} value={m.name}
               onChangeText={(v) => update((x) => { x.milestones[mi]!.name = v; })} placeholder="Milestone (e.g. Concrete Pour)" placeholderTextColor={theme.textMuted} />
             <TextInput editable={!locked} style={[s.input, { flex: 1 }]} keyboardType="numeric" value={String(m.amount / 100)}
               onChangeText={(v) => update((x) => { x.milestones[mi]!.amount = Math.round((Number(v.replace(/[^0-9.]/g, "")) || 0) * 100); })} />
             {!locked && <Pressable onPress={() => update((x) => { x.milestones.splice(mi, 1); })}><Text style={s.link}>✕</Text></Pressable>}
+          </View>
+          {!m.isDeposit && (
+            <TextInput editable={!locked} style={[s.input, { marginTop: 4, marginBottom: 6 }]} value={m.description ?? ""}
+              onChangeText={(v) => update((x) => { x.milestones[mi]!.description = v; })}
+              placeholder="Work in this phase (blank = the lines paid at this milestone)" placeholderTextColor={theme.textMuted} />
+          )}
           </View>
         ))}
         {deposit && deposit.amount > maxDeposit && <Text style={[s.badge, s.warn]}>Deposit is over the CSLB limit of {formatUSD(maxDeposit)} (10%, max $1,000)</Text>}
@@ -199,43 +205,100 @@ export function QuoteBuilder({ s, project, priceBook, subs, canSave, onBack, onS
         )}
       </View>
 
+      <Text style={s.h2}>Contract details</Text>
+      <View style={s.card}>
+        <View style={s.row}>
+          <View style={{ flex: 1 }}>
+            <Text style={s.statLabel}>Approximate start date</Text>
+            <TextInput editable={!locked} style={s.input} value={d.approxStart ?? ""} placeholder="YYYY-MM-DD" placeholderTextColor={theme.textMuted}
+              onChangeText={(v) => update((x) => { x.approxStart = v.trim() || undefined; })} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={s.statLabel}>Approximate completion date</Text>
+            <TextInput editable={!locked} style={s.input} value={d.approxCompletion ?? ""} placeholder="YYYY-MM-DD" placeholderTextColor={theme.textMuted}
+              onChangeText={(v) => update((x) => { x.approxCompletion = v.trim() || undefined; })} />
+          </View>
+        </View>
+        <View style={[s.rowWrap, { marginTop: 8 }]}>
+          <Pressable disabled={locked} onPress={() => update((x) => { x.client65 = !x.client65; })} style={[s.chip, d.client65 && s.chipOn]}>
+            <Text style={[s.chipText, d.client65 && s.chipTextOn]}>{d.client65 ? "Client is 65+: 5-day cancel ✓" : "Client is 65 or older?"}</Text>
+          </Pressable>
+          <Pressable disabled={locked} onPress={() => update((x) => { x.usesSubs = x.usesSubs === false; })} style={[s.chip, d.usesSubs !== false && s.chipOn]}>
+            <Text style={[s.chipText, d.usesSubs !== false && s.chipTextOn]}>Subcontractors used: {d.usesSubs !== false ? "Yes" : "No"}</Text>
+          </Pressable>
+        </View>
+        <Text style={[s.statLabel, { marginTop: 8 }]}>Documents that are part of the contract (one per line)</Text>
+        <TextInput editable={!locked} multiline style={[s.input, { minHeight: 60 }]} value={d.incorporatedDocs ?? ""}
+          placeholder={"Landscape design plan dated …\nHOA approval letter"} placeholderTextColor={theme.textMuted}
+          onChangeText={(v) => update((x) => { x.incorporatedDocs = v; })} />
+        {ready && (
+          <View style={{ marginTop: 10 }}>
+            {ready.map((r) => (
+              <Text key={r.key} style={[s.body1, { marginTop: 3 }]}>
+                <Text style={{ color: r.ok ? theme.good.fg : r.blocking ? theme.warn.fg : theme.notice.fg, fontWeight: "800" }}>{r.ok ? "✓" : r.blocking ? "✕" : "!"}</Text> {r.label}
+              </Text>
+            ))}
+            <Text style={s.statLabel}>Checked when you save.</Text>
+          </View>
+        )}
+        {d.quoteId && canSave && (
+          <View style={[s.rowWrap, { marginTop: 10, gap: 8 }]}>
+            <Pressable onPress={async () => { if (contract) { setContract(null); return; } const id = locked ? d.quoteId! : await save(); if (id) setContract(await loadContract(id)); }} style={[s.button, s.buttonGhost]}>
+              <Text style={s.buttonGhostText}>{contract ? "Hide contract" : "Preview contract"}</Text>
+            </Pressable>
+            {!locked && (
+              <Pressable disabled={busy} onPress={async () => {
+                const id = await save(); if (!id) return;
+                try { const url = await createSignLink("quote", id); setSignLink(url); setD({ ...(await loadQuote(project.id)) }); }
+                catch (e: any) { setMsg({ text: e?.message ?? String(e), bad: true }); }
+              }} style={[s.button, s.buttonGhost]}><Text style={s.buttonGhostText}>Send contract to client to sign</Text></Pressable>
+            )}
+          </View>
+        )}
+        {signLink && (
+          <View style={{ marginTop: 8 }}>
+            <Text style={s.body1} selectable>{signLink}</Text>
+            <Pressable onPress={async () => { try { await (globalThis as any).navigator?.clipboard?.writeText(signLink); setMsg({ text: "Link copied: text or email it to the client", bad: false }); } catch { /* ignore */ } }}>
+              <Text style={s.link}>Copy link</Text>
+            </Pressable>
+          </View>
+        )}
+      </View>
+      {contract && <ContractView s={s} doc={contract} staff />}
+
       {msg && <Text style={[s.badge, msg.bad ? s.warn : s.good]}>{msg.text}</Text>}
       {!canSave && <Text style={[s.badge, s.notice]}>Sample preview: quotes can't be saved until you sign in.</Text>}
-      {canSave && !locked && (
+      {canSave && d.status !== "countersigned" && (
         confirmSold ? (
           <View style={[s.card, { marginTop: 12, borderColor: theme.primary }]}>
             <Text style={s.cardTitle}>California contract checklist</Text>
             {[
-              ["Deposit is within the CSLB limit (10%, max $1,000)", !deposit || deposit.amount <= maxDeposit],
-              ["Payment schedule adds up to the contract", scheduled === t.price],
-              ["Every payment is tied to named work", d.milestones.every((m) => m.name.trim().length > 0)],
-              ["Every sold line has a sub assigned", allLines.filter((l) => !l.isOption || l.optionSelected).every((l) => !!l.subId)],
+              ["Every sold line has a sub assigned", allLines.filter((l) => !l.isOption || l.optionSelected).every((l) => !!l.subId)] as [string, boolean],
+              ...(ready ?? []).filter((r) => r.blocking).map((r) => [r.label, r.ok] as [string, boolean]),
             ].map(([label, ok]) => (
-              <Text key={label as string} style={[s.body1, { marginTop: 4 }]}>
-                <Text style={{ color: ok ? theme.good.fg : theme.warn.fg, fontWeight: "800" }}>{ok ? "✓" : "✕"}</Text> {label as string}
+              <Text key={label} style={[s.body1, { marginTop: 4 }]}>
+                <Text style={{ color: ok ? theme.good.fg : theme.warn.fg, fontWeight: "800" }}>{ok ? "✓" : "✕"}</Text> {label}
               </Text>
             ))}
-            <Pressable onPress={() => update((x) => { x.client65 = !x.client65; })} style={[s.chip, { marginTop: 10, alignSelf: "flex-start" }, d.client65 && s.chipOn]}>
-              <Text style={[s.chipText, d.client65 && s.chipTextOn]}>{d.client65 ? "Client is 65 or older ✓" : "Client is 65 or older?"}</Text>
-            </Pressable>
-            {CONTRACT_ITEMS.map(([k, label]) => {
-              const on = !!d.checklist?.[k];
+            {d.status !== "client_signed" && (() => {
+              const on = !!d.checklist?.copy;
               return (
-                <Pressable key={k} onPress={() => update((x) => { x.checklist = { ...(x.checklist ?? {}), [k]: !on }; })} style={{ flexDirection: "row", gap: 10, alignItems: "center", paddingVertical: 6 }}>
+                <Pressable onPress={() => update((x) => { x.checklist = { ...(x.checklist ?? {}), copy: !on }; })} style={{ flexDirection: "row", gap: 10, alignItems: "center", paddingVertical: 6 }}>
                   <View style={[s.checkbox, on && s.checkboxOn]}>{on && <Text style={s.checkmark}>✓</Text>}</View>
-                  <Text style={[s.body1, { flex: 1 }]}>{label(!!d.client65)}</Text>
+                  <Text style={[s.body1, { flex: 1 }]}>Signed on paper: the client got a complete signed copy of this contract, with both Notice of Cancellation forms</Text>
                 </Pressable>
               );
-            })}
+            })()}
             <View style={s.divider} />
-            <Text style={s.body1}>Mark this quote sold? This records the client's signature and FiveSTAR/Capital's countersignature,
+            <Text style={s.body1}>{d.status === "client_signed" ? "The client signed online. Countersign now? This" : "Mark this quote sold? This records the client's signature and"} FiveSTAR/Capital's countersignature,
               marks the project sold, sends each sub their contract and gives the salesperson a job walk task.</Text>
             <View style={s.row}>
               {(() => {
-                const ready = CONTRACT_ITEMS.every(([k]) => d.checklist?.[k]) && (!deposit || deposit.amount <= maxDeposit) && scheduled === t.price;
+                const ok = allLines.filter((l) => !l.isOption || l.optionSelected).every((l) => !!l.subId) && (!deposit || deposit.amount <= maxDeposit)
+                  && scheduled === t.price && !!ready && ready.every((r) => r.ok || !r.blocking) && (d.status === "client_signed" || !!d.checklist?.copy);
                 return (
-                  <Pressable style={[s.button, (!ready || busy) && { opacity: 0.5 }]} disabled={busy || !ready} onPress={sell}>
-                    <Text style={s.buttonText}>{busy ? "Working…" : ready ? "Yes, mark sold" : "Finish the checklist first"}</Text>
+                  <Pressable style={[s.button, (!ok || busy) && { opacity: 0.5 }]} disabled={busy || !ok} onPress={sell}>
+                    <Text style={s.buttonText}>{busy ? "Working…" : ok ? (d.status === "client_signed" ? "Countersign" : "Yes, mark sold") : "Finish the checklist first"}</Text>
                   </Pressable>
                 );
               })()}
@@ -244,7 +307,7 @@ export function QuoteBuilder({ s, project, priceBook, subs, canSave, onBack, onS
           </View>
         ) : (
           <View style={s.row}>
-            <Pressable style={[s.button, busy && { opacity: 0.6 }]} disabled={busy} onPress={save}><Text style={s.buttonText}>{busy ? "Saving…" : "Save draft"}</Text></Pressable>
+            {!locked && <Pressable style={[s.button, busy && { opacity: 0.6 }]} disabled={busy} onPress={save}><Text style={s.buttonText}>{busy ? "Saving…" : "Save draft"}</Text></Pressable>}
             {d.quoteId && d.status === "draft" && (
               <Pressable style={[s.button, s.buttonGhost]} disabled={busy} onPress={async () => {
                 const id = await save(); if (!id) return;
@@ -252,7 +315,8 @@ export function QuoteBuilder({ s, project, priceBook, subs, canSave, onBack, onS
                 catch (e: any) { setMsg({ text: e?.message ?? String(e), bad: true }); }
               }}><Text style={s.buttonGhostText}>Sent to client</Text></Pressable>
             )}
-            <Pressable style={[s.button, s.buttonGhost]} disabled={busy} onPress={() => setConfirmSold(true)}><Text style={s.buttonGhostText}>Signed: mark sold</Text></Pressable>
+            <Pressable style={[s.button, d.status === "client_signed" ? undefined : s.buttonGhost]} disabled={busy} onPress={async () => { if (!locked) { const id = await save(); if (!id) return; } else refreshReady(d.quoteId); setConfirmSold(true); }}>
+              <Text style={d.status === "client_signed" ? s.buttonText : s.buttonGhostText}>{d.status === "client_signed" ? "Countersign" : "Signed: mark sold"}</Text></Pressable>
           </View>
         )
       )}
