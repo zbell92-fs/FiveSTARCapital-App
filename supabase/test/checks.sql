@@ -1231,3 +1231,44 @@ delete from design_contracts where id = 'dddddddd-0000-0000-0000-0000000000a1';
 delete from projects where id = '77777777-0000-0000-0000-0000000000a1';
 delete from clients where id = '55555555-0000-0000-0000-0000000000a1';
 \echo 'PROJECTS HUB CHECKS PASSED'
+
+-- Clients page: company_clients(company) is scoped to one company and to what the person may see.
+insert into clients (id, name, phone, created_by) values
+ ('55555555-0000-0000-0000-0000000000c1', 'LISTCHECK Capital Client', '555-0199', '22222222-0000-0000-0000-000000000009'),
+ ('55555555-0000-0000-0000-0000000000c2', 'LISTCHECK Orphan Capital', null, '22222222-0000-0000-0000-000000000009');
+insert into leads (id, company_id, client_id, source, salesperson_id) values
+ ('56565656-0000-0000-0000-0000000000c1', '11111111-0000-0000-0000-000000000002', '55555555-0000-0000-0000-0000000000c1', 'Google', '22222222-0000-0000-0000-000000000009');
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000013';   -- TJ, FiveSTAR salesperson
+do $$ begin
+  assert (select count(*) from company_clients('11111111-0000-0000-0000-000000000001') where name = 'SAMPLE Jane Homeowner') = 1, 'TJ sees his own client';
+  assert (select count(*) from company_clients('11111111-0000-0000-0000-000000000001') where name like 'LISTCHECK%') = 0, 'TJ does not see Erik''s clients';
+  assert (select count(*) from company_clients('11111111-0000-0000-0000-000000000002')) = 0, 'TJ gets nothing for Capital (not a member)';
+  assert (select (projects->0->>'contract')::bigint from company_clients('11111111-0000-0000-0000-000000000001') where name = 'SAMPLE Jane Homeowner') > 0, 'contract amount is there';
+  assert (select quotes::text not like '%cost%' from company_clients('11111111-0000-0000-0000-000000000001') where name = 'SAMPLE Jane Homeowner'), 'quotes carry price, never cost';
+end $$;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000009';   -- Erik, Capital salesperson
+do $$ begin
+  assert (select count(*) from company_clients('11111111-0000-0000-0000-000000000002') where name like 'LISTCHECK%') = 2, 'Erik sees his lead client and his new client';
+  assert (select jsonb_array_length(leads) from company_clients('11111111-0000-0000-0000-000000000002') where name = 'LISTCHECK Capital Client') = 1, 'Erik sees his lead';
+  assert (select count(*) from company_clients('11111111-0000-0000-0000-000000000002') where name = 'SAMPLE Jane Homeowner') = 0, 'Erik does not see TJ''s client';
+  assert (select count(*) from company_clients('11111111-0000-0000-0000-000000000001')) = 0, 'Erik gets nothing for FiveSTAR';
+end $$;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000002';   -- Shamarie, admin in both
+do $$ begin
+  assert (select count(*) from company_clients('11111111-0000-0000-0000-000000000001') where name = 'SAMPLE Jane Homeowner') = 1, 'office sees the FiveSTAR client under FiveSTAR';
+  assert (select count(*) from company_clients('11111111-0000-0000-0000-000000000002') where name = 'SAMPLE Jane Homeowner') = 0, 'and not under Capital';
+  assert (select count(*) from company_clients('11111111-0000-0000-0000-000000000001') where name like 'LISTCHECK%') = 0, 'Capital clients stay out of FiveSTAR';
+  assert (select count(*) from company_clients('11111111-0000-0000-0000-000000000002') where name like 'LISTCHECK%') = 2, 'office sees Capital clients under Capital';
+end $$;
+reset role;
+reset request.jwt.claim.sub;
+set role anon;
+do $$ declare ok boolean := false; begin
+  begin perform company_clients('11111111-0000-0000-0000-000000000001'); exception when others then ok := true; end;
+  assert ok, 'anon cannot call company_clients';
+end $$;
+reset role;
+delete from leads where id = '56565656-0000-0000-0000-0000000000c1';
+delete from clients where name like 'LISTCHECK%';
+\echo 'LIST PAGE CHECKS PASSED'
