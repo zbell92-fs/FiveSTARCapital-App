@@ -1,7 +1,7 @@
 // Bell Landscape payback ledger: private to the person it belongs to (Zachary Bell) and the owner (Tim). Not company-branded data:
 // it spans both companies' commissions. Rules: packages/core/src/bell.ts. Access: supabase/migrations/20261207001000_bell_ledger.sql.
 import { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Pressable, Text, TextInput, View, useWindowDimensions } from "react-native";
 import { bellLedger, type BellManual, type BellPayment } from "@fsc/core";
 import type { S } from "./styles";
 import { useTheme } from "./theme";
@@ -22,6 +22,7 @@ export async function loadMyBellLedgers(): Promise<{ id: string; name: string }[
 
 export function BellLedgerPage({ s, people }: { s: S; people: { id: string; name: string }[] }) {
   const theme = useTheme();
+  const narrow = useWindowDimensions().width < 700;
   const [who, setWho] = useState(people[0]?.id);
   const [set, setSet] = useState<Row | null>(null);
   const [pays, setPays] = useState<Row[]>([]);
@@ -116,6 +117,13 @@ export function BellLedgerPage({ s, people }: { s: S; people: { id: string; name
       </View>
 
       <Text style={[s.cardTitle, { marginTop: 18 }]}>By quarter</Text>
+      {narrow ? ledger.quarters.map((q) => (
+        <View key={q.quarter} style={[s.card, { marginTop: 8 }]}>
+          <View style={s.titleRow}><Text style={[s.tdStrong, { flex: 1 }]}>{q.label}{q.current ? " (now)" : ""}</Text><Text style={[s.tdStrong, { color: q.endBalance < 0 ? theme.warn.fg : theme.good.fg }]}>{paren(q.endBalance)}</Text></View>
+          <Text style={s.tdMuted}>Salary + car {money(q.charged)} · paid back {money(q.paidBack)}{q.bonusPaid ? ` · bonus paid ${money(q.bonusPaid)}` : ""}</Text>
+          {q.current ? <Text style={s.td}>Quarter end: {ledger.projected < 0 ? `${paren(ledger.projected)} short` : `${money(ledger.projected)} bonus`}</Text> : q.note === "bonus due" ? <Text style={s.td}>{money(q.endBalance)} bonus due</Text> : null}
+        </View>
+      )) : (
       <View style={s.table}>
         <View style={[s.tr, s.thRow]}>
           <Text style={[s.th, { flex: 1.3 }]}>Quarter</Text><Text style={[s.th, cell]}>Salary + car</Text><Text style={[s.th, cell]}>Paid back</Text>
@@ -131,17 +139,17 @@ export function BellLedgerPage({ s, people }: { s: S; people: { id: string; name
             <Text style={[s.td, cell]}>{q.current ? (ledger.projected < 0 ? `${paren(ledger.projected)} short` : `${money(ledger.projected)} bonus`) : q.note === "bonus due" ? `${money(q.endBalance)} bonus due` : "–"}</Text>
           </View>
         ))}
-      </View>
+      </View>)}
       <Text style={[s.statLabel, { marginTop: 6 }]}>The whole quarter of salary and car payment comes off on the first day of the quarter. "Projected" adds commissions earned but not paid yet; jobs still in progress aren't counted.</Text>
 
       <Text style={[s.cardTitle, { marginTop: 18 }]}>By check</Text>
       <View style={s.table}>
-        <View style={[s.tr, s.thRow]}><Text style={[s.th, { flex: 1 }]}>Check #</Text><Text style={[s.th, { flex: 1.4 }]}>From</Text><Text style={[s.th, cell]}>First payment</Text><Text style={[s.th, cell]}>Payments</Text><Text style={[s.th, cell]}>Total</Text></View>
+        <View style={[s.tr, s.thRow]}><Text style={[s.th, { flex: 1 }]}>Check #</Text><Text style={[s.th, { flex: 1.4 }]}>From</Text>{!narrow && <><Text style={[s.th, cell]}>First payment</Text><Text style={[s.th, cell]}>Payments</Text></>}<Text style={[s.th, cell]}>Total</Text></View>
         {ledger.checks.map((c) => (
           <View key={c.check || "none"} style={s.tr}>
             <Text style={[c.check ? s.td : s.tdMuted, { flex: 1 }]}>{c.check || "No check # yet"}</Text>
             <Text style={[s.td, { flex: 1.4 }]}>{c.companies.join(", ")}</Text>
-            <Text style={[s.td, cell]}>{short(c.firstDate)}</Text><Text style={[s.td, cell]}>{c.count}</Text><Text style={[s.td, cell]}>{money(c.total)}</Text>
+            {!narrow && <><Text style={[s.td, cell]}>{short(c.firstDate)}</Text><Text style={[s.td, cell]}>{c.count}</Text></>}<Text style={[s.td, cell]}>{money(c.total)}</Text>
           </View>
         ))}
         {ledger.checks.length === 0 && <View style={s.tr}><Text style={s.tdMuted}>No payments yet.</Text></View>}
@@ -150,8 +158,22 @@ export function BellLedgerPage({ s, people }: { s: S; people: { id: string; name
       <Text style={[s.cardTitle, { marginTop: 18 }]}>Ledger</Text>
       <Text style={s.statLabel}>Commission payments come in on the day they were marked received (or paid). Untick one if it shouldn't count toward Bell Landscape. Check numbers come from the payout.</Text>
       <View style={[s.table, { marginTop: 6 }]}>
-        <View style={[s.tr, s.thRow]}><Text style={[s.th, { width: 70 }]}>Date</Text><Text style={[s.th, { flex: 2.4 }]}>What</Text><Text style={[s.th, { width: 70 }]}>Check</Text><Text style={[s.th, cell]}>Amount</Text><Text style={[s.th, cell]}>Balance</Text><Text style={[s.th, { width: 80 }]} /></View>
-        {ledger.rows.slice().reverse().map((r) => (
+        {!narrow && <View style={[s.tr, s.thRow]}><Text style={[s.th, { width: 70 }]}>Date</Text><Text style={[s.th, { flex: 2.4 }]}>What</Text><Text style={[s.th, { width: 70 }]}>Check</Text><Text style={[s.th, cell]}>Amount</Text><Text style={[s.th, cell]}>Balance</Text><Text style={[s.th, { width: 80 }]} /></View>}
+        {ledger.rows.slice().reverse().map((r) => narrow ? (
+          <View key={r.id} style={[s.tr, { flexDirection: "column", alignItems: "stretch", gap: 2 }, !r.counts && { opacity: 0.5 }]}>
+            <View style={s.titleRow}>
+              <Text style={[s.tdStrong, { flex: 1 }]}>{short(r.date)} · {KIND[r.kind]}</Text>
+              <Text style={[s.tdStrong, { color: r.amount < 0 ? theme.warn.fg : theme.good.fg }]}>{money(r.amount)}</Text>
+            </View>
+            <Text style={s.td}>{r.label}</Text>
+            {r.company || r.check ? <Text style={s.tdMuted}>{[r.company, r.check ? `check ${r.check}` : ""].filter(Boolean).join(" · ")}</Text> : null}
+            <View style={s.titleRow}>
+              <Text style={[s.tdMuted, { flex: 1 }]}>Balance {r.counts ? money(r.balance) : "–"}</Text>
+              {r.kind === "pay" && <Pressable onPress={() => toggle(r.id)}><Text style={s.link}>{r.counts ? "✓ counts" : "doesn't count"}</Text></Pressable>}
+              {r.manual && <Pressable onPress={() => remove(r.id)}><Text style={[s.link, { color: theme.warn.fg }]}>{sure === r.id ? "Sure?" : "Remove"}</Text></Pressable>}
+            </View>
+          </View>
+        ) : (
           <View key={r.id} style={[s.tr, !r.counts && { opacity: 0.5 }]}>
             <Text style={[s.td, { width: 70 }]}>{short(r.date)}</Text>
             <View style={{ flex: 2.4 }}>
