@@ -13,8 +13,8 @@ const coTitle = (c: ChangeOrderView) => `CO ${c.number}: ${c.title.replace(/^CO\
 const isOpen = (c: ChangeOrderView) => c.status === "draft" || c.status === "approved" || c.status === "sent";
 const needsReview = (c: ChangeOrderView) => c.flagged && !c.reviewed && c.status !== "void";
 
-export function ChangeOrdersPage({ s, projects, wide, onOpenProject }:
-  { s: S; projects: ProjectView[]; wide: boolean; onOpenProject: (id: string) => void }) {
+export function ChangeOrdersPage({ s, projects, wide, onOpenProject, hideTitle }:
+  { s: S; projects: ProjectView[]; wide: boolean; onOpenProject: (id: string) => void; hideTitle?: boolean }) {
   const [filter, setFilter] = useState<Filter>("open");
   const all = projects.flatMap((p) => p.changeOrders.map((c) => ({ p, c })));
   const match = (c: ChangeOrderView) =>
@@ -32,7 +32,7 @@ export function ChangeOrdersPage({ s, projects, wide, onOpenProject }:
 
   return (
     <View>
-      <Text style={s.title}>Change orders</Text>
+      {!hideTitle && <Text style={s.title}>Change orders</Text>}
       <Text style={[s.muted, { marginBottom: 12 }]}>
         {count("open")} open ({whole(openTotal)}) · {count("review")} waiting on owner review. To write a new one, open the project and tap + New change order.
       </Text>
