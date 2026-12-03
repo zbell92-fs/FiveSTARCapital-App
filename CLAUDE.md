@@ -42,6 +42,8 @@ Planning docs (source of truth for business rules):
   clients never see cost. Unsigned sub = no payment (enforced by DB trigger).
 - Payout flow: PM okays → Shamarie final approval → check (Tim signs) or ACH.
 - Clawbacks are manual (Tim/Shamarie) and require a note.
+- Invoices are due as soon as the work is completed (no net-30): past due = unpaid after the completion day, invoiced or not
+  (hq_summary invoices_past_due / not_invoiced; Invoices page).
 - CSLB deposit: 10% of contract, max $1,000. Client signs, then company countersigns.
 - Warranty: 90 days softscape, 1 year hardscape/underground; PM owns first 90 days, then Tim.
 - Salespeople, PMs, designers and subs are independent contractors: no hour tracking.

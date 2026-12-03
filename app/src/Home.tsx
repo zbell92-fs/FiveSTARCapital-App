@@ -57,7 +57,7 @@ const isPm = (c: Ctx) => c.roles.includes("pm");
 const CARDS: Record<string, CardDef> = {
   company_numbers: { title: "Company numbers", about: "Open contract, sold and collected this month, receivable, owed to subs (the HQ tiles)", can: (c) => c.numbers, render: (c) => <CompanyNumbers c={c} /> },
   job_flags: { title: "Jobs needing attention", about: "HQ job flags: cost over 60%, unsigned subs, no job walk, needs update…", can: (c) => c.numbers, render: (c) => <JobFlags c={c} /> },
-  invoices_due: { title: "Money coming in", about: "Receivable, invoices over 30 days, collected this week", half: true, can: (c) => c.numbers, render: (c) => <InvoicesDue c={c} /> },
+  invoices_due: { title: "Money coming in", about: "Receivable, past-due invoices, work done but not invoiced, collected this week", half: true, can: (c) => c.numbers, render: (c) => <InvoicesDue c={c} /> },
   sales_team: { title: "Sales this month", about: "Each salesperson's sales against their goal", can: (c) => c.numbers, render: (c) => <SalesCard c={c} team /> },
   my_sales: { title: "My sales this month", about: "What you've sold, quoted and have open, against your goal", half: true, can: (c) => isSales(c) || c.numbers, render: (c) => <SalesCard c={c} /> },
   call_list: { title: "Call list", about: "Open quotes to follow up, going-cold quotes and designs with no build quote", can: (c) => isSales(c) || c.office, render: (c) => <CallList c={c} /> },
@@ -260,8 +260,8 @@ function InvoicesDue({ c }: { c: Ctx }) {
     <View style={s.card}>
       <Text style={s.statLabel}>Receivable</Text>
       <Text style={s.statValue}>{whole(sum.receivable)}</Text>
-      <Text style={[s.statLabel, sum.invoices_over_30 > 0 && { color: s.warn.color as string, fontWeight: "700" }]}>
-        {sum.open_invoices} open invoice{sum.open_invoices === 1 ? "" : "s"}{sum.invoices_over_30 ? ` · ${sum.invoices_over_30} over 30 days` : ""}
+      <Text style={[s.statLabel, sum.invoices_past_due > 0 && { color: s.warn.color as string, fontWeight: "700" }]}>
+        {sum.open_invoices} open invoice{sum.open_invoices === 1 ? "" : "s"}{sum.invoices_past_due ? ` · ${sum.invoices_past_due} past due` : ""}{sum.not_invoiced ? ` · ${sum.not_invoiced} done, not invoiced` : ""}
       </Text>
       <Text style={s.statLabel}>Collected {whole(sum.collected_7d)} in the last 7 days</Text>
       <More c={c} label="Invoices & payments" to="Invoices & payments" />

@@ -1,7 +1,8 @@
 // Client billing across every job this person can see (one company): milestones ready to bill or invoiced, client-signed change
 // orders (paid up front), and payments collected. PRICE only: no cost is read or shown here.
-// Past due = billed more than 30 days ago and not fully paid (milestones have no due date; billed = invoiced_at, or the
-// client signature date for a change order).
+// Every invoice is due as soon as the work is completed (Tim): a milestone is due on its completed_at (else invoiced_at),
+// a change order on the client's signature (paid up front). Past due = still unpaid the day after it was due, whether or
+// not the invoice has gone out yet (work done but not billed is flagged too).
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
 import type { S } from "./styles";
@@ -11,12 +12,12 @@ import { recordPayment, setMilestoneStatus } from "./moneyData";
 import { loadInvoices, type InvoiceData, type InvoiceRow } from "./listData";
 
 type Tab = "unpaid" | "ready" | "collected";
-const PAST_DUE_DAYS = 30;
 const METHODS: [string, string][] = [["check", "Check"], ["ach", "ACH"], ["card", "Card"], ["financing_wells_fargo", "Wells Fargo"], ["financing_regions", "Regions"], ["other", "Other"]];
 const methodLabel = (m: string) => METHODS.find(([k]) => k === m)?.[1] ?? m;
 const whole = (cents: number) => (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const exact = (cents: number) => (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
 const fmtDate = (iso?: string) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "–");
+const dueAt = (r: InvoiceRow) => (r.kind === "change_order" ? r.billedAt : r.readyAt ?? r.billedAt);
 const ageDays = (iso?: string) => (iso ? Math.floor((Date.now() - new Date(iso).getTime()) / 86400000) : 0);
 const monthStart = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); };
 const toCents = (text: string) => { const n = Number(text.replace(/[$,\s]/g, "")); return Number.isFinite(n) ? Math.round(n * 100) : NaN; };
@@ -44,7 +45,7 @@ export function InvoicesPage({ s, company, wide, onOpenProject, sample, canEdit 
     .sort((a, b) => (a.billedAt ?? "").localeCompare(b.billedAt ?? "")), [data]);
   const ready = useMemo(() => data.open.filter((r) => r.status === "ready")
     .sort((a, b) => (a.readyAt ?? "").localeCompare(b.readyAt ?? "") || a.client.localeCompare(b.client)), [data]);
-  const pastDue = billed.filter((r) => ageDays(r.billedAt) > PAST_DUE_DAYS);
+  const pastDue = [...billed, ...ready].filter((r) => ageDays(dueAt(r)) >= 1);
   const thisMonth = data.payments.filter((p) => new Date(p.receivedAt) >= monthStart());
   const collected = allCollected ? data.payments : thisMonth;
   const bal = (r: InvoiceRow) => r.amount - r.paid;
@@ -80,12 +81,11 @@ export function InvoicesPage({ s, company, wide, onOpenProject, sample, canEdit 
     </View>
   );
   const due = (r: InvoiceRow) => {
-    if (r.status === "ready") return <Text style={s.tdMuted}>Ready {fmtDate(r.readyAt)}</Text>;
-    const age = ageDays(r.billedAt);
+    const age = ageDays(dueAt(r));
     return (
       <View style={{ alignItems: "flex-start" }}>
-        <Text style={s.tdMuted}>{r.kind === "change_order" ? "Signed" : "Invoiced"} {fmtDate(r.billedAt)}</Text>
-        {age > PAST_DUE_DAYS && <Text style={[s.badge, s.warn, { marginTop: 4, fontSize: 12 }]}>{age} days</Text>}
+        <Text style={s.tdMuted}>{r.status === "ready" ? `Work done ${fmtDate(r.readyAt)} · not invoiced yet` : `Due ${fmtDate(dueAt(r))}`}</Text>
+        {age >= 1 && <Text style={[s.badge, s.warn, { marginTop: 4, fontSize: 12 }]}>{age} day{age === 1 ? "" : "s"} past due</Text>}
       </View>
     );
   };
@@ -106,7 +106,7 @@ export function InvoicesPage({ s, company, wide, onOpenProject, sample, canEdit 
           <Text style={s.heroValue} numberOfLines={1} adjustsFontSizeToFit>{whole(sum(billed))}</Text>
           <Text style={s.heroSub}>{billed.length} invoice{billed.length === 1 ? "" : "s"} open</Text>
         </View>
-        <Tile s={s} label="Past due" value={whole(sum(pastDue))} sub={`${pastDue.length} over ${PAST_DUE_DAYS} days`} warn={pastDue.length > 0} />
+        <Tile s={s} label="Past due" value={whole(sum(pastDue))} sub={`${pastDue.length} unpaid after the work was done`} warn={pastDue.length > 0} />
         <Tile s={s} label="Collected this month" value={whole(thisMonth.reduce((a, p) => a + p.amount, 0))} sub={`${thisMonth.length} payment${thisMonth.length === 1 ? "" : "s"}`} />
         <Tile s={s} label="Ready to bill" value={whole(sum(ready))} sub={`${ready.length} milestone${ready.length === 1 ? "" : "s"}`} />
       </View>

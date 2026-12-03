@@ -7,7 +7,7 @@ const num = (v: any) => (v === null || v === undefined ? 0 : Number(v));
 
 export type HqSummary = Record<
   "open_jobs" | "on_hold" | "open_contract" | "pending_cos" | "designs" | "collected_7d" | "collected_month" | "owed_subs" | "owed_commissions"
-  | "sub_payments_overdue" | "open_invoices" | "invoices_over_30" | "receivable" | "new_jobs_7d" | "closed_7d" | "sold_month" | "new_leads_7d", number>;
+  | "sub_payments_overdue" | "open_invoices" | "invoices_past_due" | "not_invoiced" | "receivable" | "new_jobs_7d" | "closed_7d" | "sold_month" | "new_leads_7d", number>;
 
 export const loadHqSummary = async (companyId: string): Promise<HqSummary> => {
   const v = must(await supabase.rpc("hq_summary", { p_company: companyId })) as Row;

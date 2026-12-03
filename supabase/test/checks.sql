@@ -1231,3 +1231,17 @@ delete from design_contracts where id = 'dddddddd-0000-0000-0000-0000000000a1';
 delete from projects where id = '77777777-0000-0000-0000-0000000000a1';
 delete from clients where id = '55555555-0000-0000-0000-0000000000a1';
 \echo 'PROJECTS HUB CHECKS PASSED'
+
+-- Invoices are due when the work is completed (no 30-day terms)
+do $$ declare c uuid; pr uuid; m uuid; v jsonb; begin
+  select company_id, id into c, pr from projects where not imported order by created_at limit 1;
+  insert into payment_milestones (project_id, name, amount, sort, status, completed_at)
+    values (pr, 'Due test', 100000, 99, 'ready', now() - interval '2 days') returning id into m;
+  perform set_config('request.jwt.claim.sub', 'aaaaaaaa-1111-1111-1111-111111111111', true);
+  v := hq_summary(c);
+  assert (v->>'invoices_past_due')::int >= 1, 'work done 2 days ago and unpaid is past due (even before invoicing)';
+  assert (v->>'not_invoiced')::int >= 1, 'work done, not invoiced is counted';
+  assert not v ? 'invoices_over_30', 'the 30-day count is gone';
+  delete from payment_milestones where id = m;
+end $$;
+\echo 'INVOICE DUE CHECKS PASSED'

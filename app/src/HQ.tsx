@@ -83,7 +83,7 @@ export function HQPage({ s, company, wide, people, onOpenProject }: { s: S; comp
         </View>
         <Tile s={s} label="Sold this month" value={whole(sum.sold_month)} sub={`${sum.new_jobs_7d} new job${sum.new_jobs_7d === 1 ? "" : "s"} in 7 days`} />
         <Tile s={s} label="Collected this month" value={whole(sum.collected_month)} sub={`${whole(sum.collected_7d)} in 7 days`} />
-        <Tile s={s} label="Receivable" value={whole(sum.receivable)} sub={`${sum.open_invoices} open invoice${sum.open_invoices === 1 ? "" : "s"}${sum.invoices_over_30 ? ` · ${sum.invoices_over_30} over 30 days` : ""}`} alert={sum.invoices_over_30 > 0} />
+        <Tile s={s} label="Receivable" value={whole(sum.receivable)} sub={`${sum.open_invoices} open invoice${sum.open_invoices === 1 ? "" : "s"}${sum.invoices_past_due ? ` · ${sum.invoices_past_due} past due` : ""}${sum.not_invoiced ? ` · ${sum.not_invoiced} not invoiced` : ""}`} alert={sum.invoices_past_due > 0} />
       </View>
       <View style={[s.statRow, { flexWrap: "wrap" }]}>
         <Tile s={s} label="Owed to subs" value={whole(sum.owed_subs)} sub={sum.sub_payments_overdue ? `${sum.sub_payments_overdue} past the 7-day rule` : "none overdue"} alert={sum.sub_payments_overdue > 0} />
