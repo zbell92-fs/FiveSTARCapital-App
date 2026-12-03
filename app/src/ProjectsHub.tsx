@@ -12,6 +12,7 @@ import type { Me, ProjectView } from "./data";
 import { companyIdFor } from "./moneyData";
 import { ChangeOrdersPage } from "./ChangeOrders";
 import { addProjectNote, loadDesigns, loadEstimates, type DesignRow, type EstimateRow, type HubNote } from "./hubData";
+import { DesignPaymentBox } from "./DesignOffers";
 
 type Tab = "estimates" | "designs" | "jobs" | "cos";
 type EstFilter = "open" | "won" | "lost" | "all";
@@ -139,7 +140,7 @@ export function ProjectsHub({ s, company, wide, me, projects, sample, onOpenProj
       )}
       {tab === "designs" && (
         <DesignsTab s={s} wide={wide} designs={designs} matches={matches} notesFor={notesFor} onAddNote={addNote}
-          canOpen={(id) => projects.some((p) => p.id === id)} onOpenProject={onOpenProject} sample={!!sample} />
+          canOpen={(id) => projects.some((p) => p.id === id)} onOpenProject={onOpenProject} sample={!!sample} myId={me?.id} onReload={load} />
       )}
       {tab === "jobs" && (
         <JobsTab s={s} wide={wide} me={me} projects={projects} estimates={estimates ?? []} designs={designs ?? []} matches={matches} onOpenProject={onOpenProject} />
@@ -341,10 +342,10 @@ function EstimatesTab({ s, wide, estimates, projects, matches, notesFor, canNote
 
 // ------------------------------------------------------------------ designs
 
-function DesignsTab({ s, wide, designs, matches, notesFor, onAddNote, canOpen, onOpenProject, sample }: {
+function DesignsTab({ s, wide, designs, matches, notesFor, onAddNote, canOpen, onOpenProject, sample, myId, onReload }: {
   s: S; wide: boolean; designs: DesignRow[] | null; matches: (...p: (string | undefined)[]) => boolean;
   notesFor: (projectId: string, server: HubNote[]) => HubNote[]; onAddNote: (projectId: string, body: string) => Promise<void>;
-  canOpen: (projectId: string) => boolean; onOpenProject: (id: string) => void; sample: boolean;
+  canOpen: (projectId: string) => boolean; onOpenProject: (id: string) => void; sample: boolean; myId?: string; onReload: () => void;
 }) {
   const [filter, setFilter] = useState<"active" | "complete" | "all">("active");
   const [open, setOpen] = useState<string | null>(null);
@@ -370,6 +371,8 @@ function DesignsTab({ s, wide, designs, matches, notesFor, onAddNote, canOpen, o
   const notes = (d: DesignRow) => notesFor(d.projectId, d.notes);
   const press = (d: DesignRow) => { if (canOpen(d.projectId)) onOpenProject(d.projectId); else setOpen((o) => (o === d.designId ? null : d.designId)); };
   const toggle = (id: string) => setOpen((o) => (o === id ? null : id));
+  const canCollect = (d: DesignRow) => !sample && !!myId && d.designerId === myId && d.status === "active";
+  const payBox = (d: DesignRow) => (canCollect(d) ? <DesignPaymentBox key={`pay-${d.designId}-${d.paid.deposit}-${d.paid.concept}-${d.paid.final}`} s={s} d={d} onDone={onReload} /> : null);
   const statusPill = (d: DesignRow) => <Text style={s.statusPill} numberOfLines={1}>{d.status === "active" ? "Active" : d.status === "complete" ? "Complete" : "Cancelled"}</Text>;
 
   return (
@@ -406,11 +409,12 @@ function DesignsTab({ s, wide, designs, matches, notesFor, onAddNote, canOpen, o
                   </View>
                   <Pressable onPress={() => toggle(d.designId)} style={{ flex: 1.6 }}>
                     <Text style={s.tdMuted} numberOfLines={2}>{lastNote(notes(d)) || "No notes"}</Text>
-                    <Text style={[s.link, { marginBottom: 0, fontSize: 13 }]}>{open === d.designId ? "Hide notes" : "Notes / add"}</Text>
+                    <Text style={[s.link, { marginBottom: 0, fontSize: 13 }]}>{open === d.designId ? "Hide" : canCollect(d) ? "Notes · record payment" : "Notes / add"}</Text>
                   </Pressable>
                 </Pressable>
                 {open === d.designId && (
                   <View style={{ paddingHorizontal: 16, paddingBottom: 12 }}>
+                    {payBox(d)}
                     <NotesBlock s={s} notes={notes(d)} onAdd={(b) => onAddNote(d.projectId, b)} placeholder="Add a design note" />
                   </View>
                 )}
@@ -437,8 +441,9 @@ function DesignsTab({ s, wide, designs, matches, notesFor, onAddNote, canOpen, o
             <View style={s.divider} />
             <Pressable onPress={() => toggle(d.designId)}>
               <Text style={s.tdMuted} numberOfLines={open === d.designId ? undefined : 2}>{lastNote(notes(d)) || "No notes"}</Text>
-              <Text style={[s.link, { marginBottom: 0, marginTop: 4 }]}>{open === d.designId ? "Hide notes" : "Notes / add"}</Text>
+              <Text style={[s.link, { marginBottom: 0, marginTop: 4 }]}>{open === d.designId ? "Hide" : canCollect(d) ? "Notes · record payment" : "Notes / add"}</Text>
             </Pressable>
+            {open === d.designId && payBox(d)}
             {open === d.designId && <NotesBlock s={s} notes={notes(d)} onAdd={(b) => onAddNote(d.projectId, b)} placeholder="Add a design note" />}
           </View>
         ))

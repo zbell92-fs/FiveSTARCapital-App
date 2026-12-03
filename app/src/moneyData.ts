@@ -86,7 +86,9 @@ export async function createDesign(projectId: string, designerId: string, price:
   must(await supabase.from("design_contracts").insert({ project_id: projectId, designer_id: designerId, price, created_by: await effectiveUid() }));
 }
 export async function recordDesignPayment(projectId: string, designId: string, stage: "deposit" | "concept" | "final" | "additional", amount: number, method: string) {
-  must(await supabase.from("client_payments").insert({ project_id: projectId, design_contract_id: designId, design_stage: stage, amount, method }));
+  // Server function: the designer (who collects the design money) or anyone who can edit the project may record it.
+  void projectId;
+  must(await supabase.rpc("record_design_payment", { p_design: designId, p_stage: stage, p_amount: amount, p_method: method }));
 }
 export async function plantingPlanDelivered(projectId: string, designerId: string) {
   must(await supabase.rpc("planting_plan_delivered", { p_project: projectId, p_designer: designerId }));

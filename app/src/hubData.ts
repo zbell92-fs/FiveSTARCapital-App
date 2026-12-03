@@ -60,3 +60,39 @@ export async function loadDesigns(companyId: string): Promise<DesignRow[]> {
 export async function addProjectNote(projectId: string, body: string, quoteId?: string) {
   must(await supabase.from("project_notes").insert({ project_id: projectId, body: body.trim(), quote_id: quoteId ?? null }));
 }
+
+// ------------------------------------------------------------------ design job offers (Tim's steps 7-9)
+// Sales offers the design to one or more designers; the first to accept gets it, the rest are withdrawn,
+// and Tim and the salesperson are told automatically.
+
+export interface DesignerLoad { designerId: string; name: string; activeDesigns: number; openOffers: number }
+export interface DesignOffer {
+  id: string; designerId: string; designer: string; offeredBy?: string; status: "offered" | "accepted" | "declined" | "withdrawn";
+  note?: string; responseNote?: string; createdAt: string; respondedAt?: string;
+}
+export interface MyDesignOffer { id: string; projectId: string; companyId: string; client: string; project: string; city?: string; offeredBy?: string; note?: string; createdAt: string }
+
+export async function designerWorkload(companyId: string): Promise<DesignerLoad[]> {
+  const rows = must(await supabase.rpc("designer_workload", { p_company: companyId })) as Row[];
+  return (rows ?? []).map((r) => ({ designerId: r.designer_id, name: r.name, activeDesigns: num(r.active_designs), openOffers: num(r.open_offers) }));
+}
+export async function designOffersFor(projectId: string): Promise<DesignOffer[]> {
+  const rows = must(await supabase.rpc("design_offers_for", { p_project: projectId })) as Row[];
+  return (rows ?? []).map((r) => ({
+    id: r.id, designerId: r.designer_id, designer: r.designer, offeredBy: opt(r.offered_by), status: r.status,
+    note: opt(r.note), responseNote: opt(r.response_note), createdAt: r.created_at, respondedAt: opt(r.responded_at),
+  }));
+}
+export async function myDesignOffers(): Promise<MyDesignOffer[]> {
+  const rows = must(await supabase.rpc("my_design_offers")) as Row[];
+  return (rows ?? []).map((r) => ({
+    id: r.id, projectId: r.project_id, companyId: r.company_id, client: r.client, project: r.project, city: opt(r.city),
+    offeredBy: opt(r.offered_by), note: opt(r.note), createdAt: r.created_at,
+  }));
+}
+export async function offerDesignJob(projectId: string, designerId: string, note?: string) {
+  return must(await supabase.rpc("offer_design_job", { p_project: projectId, p_designer: designerId, p_note: note || null })) as string;
+}
+export async function respondDesignOffer(offerId: string, accept: boolean, note?: string) {
+  must(await supabase.rpc("respond_design_offer", { p_offer: offerId, p_accept: accept, p_note: note || null }));
+}

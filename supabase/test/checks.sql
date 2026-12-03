@@ -172,9 +172,9 @@ set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000006'; -- Zachary a
 insert into tasks (title, assignee_id, created_by, due_date) values
   ('Call client about plant list', '22222222-0000-0000-0000-000000000004', '22222222-0000-0000-0000-000000000006', current_date);
 set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000003'; -- Andalina sees none of these
-do $$ begin assert (select count(*) from tasks) = 0, 'receptionist should not see others'' tasks'; end $$;
+do $$ begin assert (select count(*) from tasks where source = 'manual') = 0, 'receptionist should not see others'' tasks'; end $$;
 set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000004'; -- Bailey sees hers and can tick it off
-do $$ begin assert (select count(*) from tasks) = 1, 'assignee should see their task'; end $$;
+do $$ begin assert (select count(*) from tasks where source = 'manual') = 1, 'assignee should see their task'; end $$;
 update tasks set status = 'done', done_at = now() where title = 'Call client about plant list';
 do $$ begin assert (select status from tasks where title = 'Call client about plant list') = 'done', 'assignee could not complete task'; end $$;
 reset role;
@@ -738,7 +738,7 @@ do $$ begin
   assert (select completed_at is not null and status = 'complete' from projects where id = '77777777-0000-0000-0000-000000000001'), 'job completed';
   assert exists (select 1 from payouts where source_key = 'pm3:77777777-0000-0000-0000-000000000001'), 'PM closing 1% queued';
   assert exists (select 1 from signatures where document_type = 'completion_signoff'), 'signature recorded';
-  assert (select count(*) from tasks where source = 'followup' and project_id = '77777777-0000-0000-0000-000000000001' and assignee_id = '22222222-0000-0000-0000-000000000002') = 2, 'office gets 30 and 90 day follow-ups';
+  assert (select count(*) from tasks where source = 'followup' and project_id = '77777777-0000-0000-0000-000000000001' and assignee_id = '22222222-0000-0000-0000-000000000004') = 2, 'front office (Bailey) gets 30 and 90 day follow-ups';
 end $$;
 
 -- Sub scorecard and sales goals.
@@ -1245,3 +1245,82 @@ do $$ declare c uuid; pr uuid; m uuid; v jsonb; begin
   delete from payment_milestones where id = m;
 end $$;
 \echo 'INVOICE DUE CHECKS PASSED'
+
+-- Tim's process map: design offers, designer payments, appointment confirm, final design, job walk invites,
+-- warranty to the front office first, review request. Everything rolls back.
+begin;
+do $$ declare pr uuid; c uuid; o uuid; o2 uuid; dc uuid; ok boolean; n int; l uuid; begin
+  select p.id, p.company_id into pr, c from projects p
+   where not p.imported and p.company_id = '11111111-0000-0000-0000-000000000001' and p.completed_at is null and p.pm_id is not null
+     and p.salesperson_id = '22222222-0000-0000-0000-000000000013'
+     and exists (select 1 from quotes q where q.project_id = p.id and q.kind = 'install' and q.status = 'countersigned')
+   limit 1;
+  assert pr is not null, 'test project found';
+
+  -- 1. TJ offers the design to Paul; Paul accepts; Tim and TJ are told
+  perform set_config('request.jwt.claim.sub', '22222222-0000-0000-0000-000000000013', true);
+  ok := false; begin perform offer_design_job(pr, '22222222-0000-0000-0000-000000000006'); exception when others then ok := true; end;
+  assert ok, 'cannot offer a design job to someone who is not a designer';
+  o := offer_design_job(pr, '22222222-0000-0000-0000-000000000010', 'Backyard, wants a fire pit');
+  o2 := offer_design_job(pr, '22222222-0000-0000-0000-000000000014');
+  assert exists (select 1 from tasks where source_key = 'design_offer:' || o and assignee_id = '22222222-0000-0000-0000-000000000010'), 'Paul gets the offer';
+  assert exists (select 1 from designer_workload(c) where name = 'Paul Little' and open_offers = 1), 'workload shows the open offer';
+  perform set_config('request.jwt.claim.sub', '22222222-0000-0000-0000-000000000014', true);
+  ok := false; begin perform respond_design_offer(o, true); exception when others then ok := true; end;
+  assert ok, 'only the designer it was offered to can answer';
+  perform set_config('request.jwt.claim.sub', '22222222-0000-0000-0000-000000000010', true);
+  assert (select count(*) from my_design_offers()) >= 1, 'Paul sees his open offer';
+  perform respond_design_offer(o, true);
+  assert (select status from design_offers where id = o) = 'accepted', 'accepted';
+  assert (select status from design_offers where id = o2) = 'withdrawn', 'the other offer is withdrawn';
+  assert exists (select 1 from tasks where source = 'design_assigned' and project_id = pr and assignee_id = 'aaaaaaaa-1111-1111-1111-111111111111'), 'Tim is told automatically';
+  assert exists (select 1 from tasks where source_key = 'design_accepted:' || o and assignee_id = '22222222-0000-0000-0000-000000000013'), 'TJ is told';
+  assert (select status from tasks where source_key = 'design_offer:' || o) = 'done', 'Paul''s offer task closes';
+  perform set_config('request.jwt.claim.sub', '22222222-0000-0000-0000-000000000013', true);
+  ok := false; begin perform offer_design_job(pr, '22222222-0000-0000-0000-000000000015'); exception when others then ok := true; end;
+  assert ok, 'no new offers once a designer has accepted';
+
+  -- 2. Paul records the design deposit he collected; another designer cannot
+  select id into dc from design_contracts where project_id = pr;
+  if dc is null then
+    insert into design_contracts (project_id, designer_id, price) values (pr, '22222222-0000-0000-0000-000000000010', 300000) returning id into dc;
+  end if;
+  assert (select designer_id from design_contracts where id = dc) = '22222222-0000-0000-0000-000000000010', 'accepting sets the designer on the design contract';
+  perform set_config('request.jwt.claim.sub', '22222222-0000-0000-0000-000000000010', true);
+  perform record_design_payment(dc, 'deposit', 30000, 'check');
+  assert exists (select 1 from client_payments where design_contract_id = dc and amount = 30000 and notes like 'Recorded by%'), 'designer records the payment';
+  perform set_config('request.jwt.claim.sub', '22222222-0000-0000-0000-000000000014', true);
+  ok := false; begin perform record_design_payment(dc, 'concept', 1000, 'check'); exception when others then ok := true; end;
+  assert ok, 'another designer cannot record payments on it';
+
+  -- 4. final design meeting booked -> TJ gets the take-off task
+  update design_contracts set final_at = now() + interval '5 days' where id = dc;
+  assert exists (select 1 from tasks where source = 'final_design' and project_id = pr and assignee_id = '22222222-0000-0000-0000-000000000013'), 'sales told to prepare the quote';
+
+  -- 5. job walk date with a PM -> job walk tasks for the PM and sales
+  update projects set job_walk_at = now() + interval '3 days' where id = pr;
+  assert exists (select 1 from tasks t join projects p on p.id = t.project_id where t.source = 'job_walk_invite' and t.project_id = pr and t.assignee_id = p.pm_id), 'PM invited to the job walk';
+  assert exists (select 1 from tasks where source = 'job_walk_invite' and project_id = pr and assignee_id = '22222222-0000-0000-0000-000000000013'), 'sales invited to the job walk';
+
+  -- 6. warranty call: front office first, PM within 90 days
+  insert into warranty_tickets (project_id, description, category) values (pr, 'Sprinkler head broken', 'underground');
+  assert (select count(*) from tasks where source = 'warranty_intake' and project_id = pr
+           and assignee_id in ('22222222-0000-0000-0000-000000000003', '22222222-0000-0000-0000-000000000004')) = 2, 'Andalina and Bailey get the warranty call';
+  assert exists (select 1 from tasks t join projects p on p.id = t.project_id where t.source = 'warranty' and t.project_id = pr and t.assignee_id = p.pm_id), 'PM owns it within 90 days';
+
+  -- 3. tomorrow's IC appointment -> confirm task for the salesperson
+  insert into leads (company_id, source, salesperson_id, consult_at, status)
+  values (c, 'Google', '22222222-0000-0000-0000-000000000013',
+          (((now() at time zone 'America/Los_Angeles')::date + 1) + time '10:00') at time zone 'America/Los_Angeles', 'consult_booked') returning id into l;
+  perform consult_reminders();
+  assert exists (select 1 from tasks where source = 'consult_confirm' and source_key like 'consult_confirm:' || l || '%'), 'confirm-tomorrow task';
+  n := consult_reminders();
+  assert n = 0, 'confirm task is made once';
+
+  -- 7. completion -> review request and follow-ups for the front office
+  update projects set completed_at = now() where id = pr;
+  assert (select count(*) from tasks where source = 'review' and project_id = pr) = 2, 'review request to Andalina and Bailey';
+  assert exists (select 1 from tasks where source_key like 'followup30:' || pr || ':22222222-0000-0000-0000-000000000004'), '30-day call to the front office';
+end $$;
+rollback;
+\echo 'PROCESS FLOW CHECKS PASSED'

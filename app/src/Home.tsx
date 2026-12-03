@@ -11,6 +11,7 @@ import type { CompanySlug } from "./sampleData";
 import { supabase } from "./supabase";
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "./config";
 import { companyIdFor, loadPayouts, type PayoutView } from "./moneyData";
+import { MyDesignOffersList } from "./DesignOffers";
 import {
   FLAGS, loadCallList, loadHqJobs, loadHqSummary, loadMyPayouts, loadSalesReport, loadStaleDrafts, markCalled,
   type CallItem, type Draft, type HqJob, type HqSummary, type MyPayout, type SalesRow,
@@ -45,7 +46,7 @@ const FALLBACK: Record<RoleKey, string[]> = {
   office: ["company_numbers", "payouts_waiting", "waiting", "my_tasks", "invoices_due", "job_flags"],
   pm: ["balance", "waiting", "my_tasks", "my_jobs", "co_review", "payouts_waiting", "my_commissions"],
   salesperson: ["my_sales", "call_list", "my_tasks", "stale_drafts", "my_jobs", "my_commissions"],
-  designer: ["my_tasks", "my_jobs", "my_commissions"],
+  designer: ["design_offers", "my_tasks", "my_jobs", "my_commissions"],
   default: ["waiting", "my_tasks", "my_jobs"],
 };
 
@@ -69,6 +70,7 @@ const CARDS: Record<string, CardDef> = {
   co_review: { title: "Change orders", about: "Open change orders and ones flagged for owner review", half: true, can: (c) => isPm(c) || c.office, render: (c) => <CoReview c={c} /> },
   payouts_waiting: { title: "Payouts to okay", about: "Payouts waiting on you (PM okay or office approval)", half: true, can: (c) => isPm(c) || c.office, render: (c) => <PayoutsWaiting c={c} /> },
   my_commissions: { title: "My commissions", about: "Earned and not paid yet, and paid this month", half: true, can: (c) => c.roles.some((r) => ["salesperson", "pm", "designer"].includes(r)), render: (c) => <MyCommissions c={c} /> },
+  design_offers: { title: "Design jobs offered to me", about: "Design jobs sales has offered you, with Accept / Decline (Tim is told automatically)", half: true, can: (c) => c.live && c.roles.includes("designer"), render: (c) => <MyDesignOffersList s={c.s} /> },
   calendar_feed: { title: "My calendar in Zoho", about: "Private link to subscribe to your schedule in Zoho, iPhone or Google", half: true, can: (c) => c.live, render: (c) => <CalendarFeed s={c.s} /> },
 };
 

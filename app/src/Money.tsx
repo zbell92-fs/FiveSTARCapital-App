@@ -13,7 +13,9 @@ import {
   setMilestoneStatus, type PayoutView, type ProjectMoney,
   createDesign, loadDesign, plantingPlanDelivered, recordDesignPayment, type DesignContract,
   payoutChecklist, type CheckItem, loadDesignChanges, billDesignChange, payDesignChange, companyDesignRate, type DesignChange,
+  companyIdFor,
 } from "./moneyData";
+import { OfferDesignBox } from "./DesignOffers";
 
 const whole = (c: number) => (c / 100).toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 const fmt = (d?: string) => (d ? new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "");
@@ -351,6 +353,8 @@ export function DesignTab({ s, project, canEdit, company }: { s: S; project: Pro
   const [extra, setExtra] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [companyId, setCompanyId] = useState<string | null>(null);
+  useEffect(() => { companyIdFor(company).then(setCompanyId).catch(() => setCompanyId(null)); }, [company]);
 
   const reload = useCallback(async () => {
     if (!canEdit) { setDc(null); return; }
@@ -390,6 +394,7 @@ export function DesignTab({ s, project, canEdit, company }: { s: S; project: Pro
     <View>
       {problem && <Text style={[s.badge, s.warn]}>{problem}</Text>}
       {toast && <Text style={[s.badge, s.good]}>✓ {toast}</Text>}
+      {!dc && companyId && <OfferDesignBox s={s} projectId={project.id} companyId={companyId} onAccepted={(id) => setDesigner((cur) => cur ?? id)} />}
       {!dc ? (
         <View style={s.card}>
           <Text style={s.cardTitle}>Design contract</Text>

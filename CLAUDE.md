@@ -145,6 +145,20 @@ Planning docs (source of truth for business rules):
   meeting_notes, leads.notes). Clients page uses company_clients(company). Schedule / Tasks / Invoices read through RLS (app/src/listData.ts).
 - Light mode uses a white page background for both companies.
 
+## Tim's process flow (20261207001600_process_flow.sql, app/src/DesignOffers.tsx; map: https://claude.ai/artifact/ECtcM9hYL6rPFCq4yyWPXE)
+- Front office = Andalina (receptionist) + Bailey (office_support): front_office_recipients(company), falls back to
+  office_task_recipients(). Shamarie is the office manager (payout approval), not front office.
+- Design job offers: sales offers the design to designers (offer_design_job; designer_workload shows active designs/open offers);
+  first to accept (respond_design_offer) gets it, other offers are withdrawn, design_contracts.designer_id is set, Tim gets an FYI
+  task and the salesperson a task. Designers answer on their Home card "design_offers" (my_design_offers).
+- Designers collect design money: record_design_payment (designer of the contract or can_edit_project), from the Designs board.
+- consult_reminders() (cron consult-reminders, 15:00 UTC): "Confirm tomorrow's appointment" task for the salesperson.
+- design_contracts.final_at set -> salesperson task to do the take-off and get the quote ready (final_design).
+- PM + job_walk_at both set -> job walk tasks for the PM and salesperson; PM told to send unsigned subs their sign link.
+- Warranty tickets: front office gets a warranty_intake task first, then PM (within 90 days) or Tim (after) as before.
+- Completion: review request task ("Ask X for a review", companies.google_review_url) + 30/90-day calls go to the front office.
+- Schedule drafting already exists in the app (ProjectField "Draft timeline" from production rates); no SQL version.
+
 ## Live database
 - Supabase project `fivestarcapital`, ref `vthbsuwaeapizefqipjp` (us-east-1).
 - Apply SQL with `python3 scripts/supabase-sql.py vthbsuwaeapizefqipjp <files...>` (Management API;
