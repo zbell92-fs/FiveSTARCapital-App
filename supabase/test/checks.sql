@@ -908,6 +908,7 @@ do $$ declare p record; begin
   select * into p from projects where jobber_id = 'quote:501';
   assert p.imported and p.status = 'complete' and p.completed_at is not null, 'project completed from the job: ' || p.status;
   assert p.salesperson_id = (select id from profiles where full_name = 'Tim Bell'), 'Timothy Bell -> Tim Bell';
+  assert p.pm_id = (select id from profiles where initials = 'ZB'), 'ZB in the job title -> Zachary Bell as PM';
   assert project_contract(p.id) = 3500000, 'contract total from the quote';
   assert exists (select 1 from change_orders where jobber_id = 'quote:530' and project_id = p.id and status = 'client_signed'), 'CO attached';
   assert exists (select 1 from subcontractors where cslb_license = '651066' and company_name = 'Robby Landscape'), 'sub from CCL# client';
@@ -925,6 +926,15 @@ reset role;
 do $$ begin
   assert (select count(*) from projects where jobber_id = 'quote:501') = 1 and (select count(*) from client_payments where notes = 'Imported from Jobber') = 1, 'idempotent';
 end $$;
+-- designer initials (LB) never become the PM
+update projects set pm_id = null where jobber_id = 'quote:501';
+insert into import_rows (batch, company_id, kind, row) values
+ ('99999999-0000-0000-0000-000000000002', '11111111-0000-0000-0000-000000000001', 'jobs', '{"job": "100", "clientname": "Import Client", "title": "Import Client - Backyard - LB", "startdate": "2026-06-05", "completeddate": "2026-07-01"}');
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000002';
+do $$ begin perform import_jobber('99999999-0000-0000-0000-000000000002'); end $$;
+reset role;
+do $$ begin assert (select pm_id from projects where jobber_id = 'quote:501') is null, 'designer initials must not set the PM'; end $$;
 \echo 'JOBBER IMPORT CHECKS PASSED'
 
 -- 33. Company contract wording on the portal and signing pages

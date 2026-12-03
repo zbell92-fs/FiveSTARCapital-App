@@ -243,8 +243,9 @@ begin
         update projects p set
           start_date   = coalesce(p.start_date, jdate(jv(v, 'startdate', 'start', 'scheduledstart', 'startat'))::date),
           completed_at = coalesce(p.completed_at, jdate(jv(v, 'completeddate', 'completed', 'closeddate', 'closed', 'completedat'))),
-          pm_id        = coalesce(p.pm_id, (select pr.id from profiles pr where pr.initials is not null
-                                             and upper(pr.initials) = upper(substring(v_title from '-\s*([A-Za-z]{2,3})\s*$')) limit 1)),
+          pm_id        = coalesce(p.pm_id, (select pr.id from profiles pr join memberships m on m.profile_id = pr.id and m.company_id = p.company_id and m.role = 'pm'
+                                             where pr.initials is not null
+                                               and upper(pr.initials) = upper(substring(v_title from '-\s*([A-Za-z]{2,3})\s*$')) limit 1)),
           status       = case when jdate(jv(v, 'completeddate', 'completed', 'closeddate', 'closed', 'completedat')) is not null then 'complete'::project_status
                               when lower(coalesce(jv(v, 'status'), '')) ~ 'archiv' then 'complete'::project_status
                               when p.status in ('quoting', 'sold') then 'in_progress'::project_status else p.status end
