@@ -1324,3 +1324,34 @@ do $$ declare pr uuid; c uuid; o uuid; o2 uuid; dc uuid; ok boolean; n int; l uu
 end $$;
 rollback;
 \echo 'PROCESS FLOW CHECKS PASSED'
+
+-- Weekly Jobber sync: re-importing refreshes what changed in Jobber, only on imported projects. Rolls back.
+begin;
+do $$ declare b1 uuid := gen_random_uuid(); b2 uuid := gen_random_uuid(); co uuid := '11111111-0000-0000-0000-000000000001'; pr uuid; r jsonb; begin
+  perform set_config('request.jwt.claim.sub', 'aaaaaaaa-1111-1111-1111-111111111111', true);
+  insert into import_rows (batch, company_id, kind, row) values
+    (b1, co, 'requests', '{"requestid":"R1","clientname":"Sync Test Client","phone":"916-555-0100","email":"sync@example.com","title":"Backyard","status":"new","createdat":"2026-11-02T18:00:00Z","clientid":"C1"}'),
+    (b1, co, 'quotes',   '{"quotenumber":"9001","clientname":"Sync Test Client","title":"Sync Test - Backyard","status":"awaiting_response","total":12000,"createdat":"2026-11-03T18:00:00Z","sentat":"2026-11-03T18:05:00Z"}'),
+    (b1, co, 'invoices', '{"invoicenumber":"77001","clientname":"Sync Test Client","subject":"Deposit","status":"awaiting_payment","total":1000,"issueddate":"2026-11-04T18:00:00Z"}');
+  r := import_jobber(b1);
+  assert (r->>'errors')::int = 0, 'first sync has no errors: ' || r::text;
+  assert exists (select 1 from clients where name = 'Sync Test Client' and phone = '916-555-0100'), 'request creates the client with phone';
+  select id into pr from projects where jobber_id = 'quote:9001';
+  assert (select status from projects where id = pr) = 'quoting', 'quote still open';
+  assert (select created_at from projects where id = pr) = timestamptz '2026-11-03 18:00:00+00', 'UTC timestamps kept';
+
+  insert into import_rows (batch, company_id, kind, row) values
+    (b2, co, 'requests', '{"requestid":"R1","clientname":"Sync Test Client","status":"converted","createdat":"2026-11-02T18:00:00Z"}'),
+    (b2, co, 'quotes',   '{"quotenumber":"9001","clientname":"Sync Test Client","title":"Sync Test - Backyard","status":"approved","total":12500,"createdat":"2026-11-03T18:00:00Z","approvedat":"2026-11-10T18:00:00Z"}'),
+    (b2, co, 'invoices', '{"invoicenumber":"77001","clientname":"Sync Test Client","subject":"Deposit","status":"paid","total":1000,"issueddate":"2026-11-04T18:00:00Z"}');
+  r := import_jobber(b2);
+  assert (r->>'errors')::int = 0, 'second sync has no errors: ' || r::text;
+  assert (select count(*) from projects where jobber_id = 'quote:9001') = 1, 'no duplicate project';
+  assert (select status from projects where id = pr) = 'sold', 'approved in Jobber -> sold';
+  assert (select status from quotes where jobber_id = 'quote:9001') = 'countersigned', 'quote countersigned';
+  assert (select sum(unit_price * quantity) from quote_lines l join quotes q on q.id = l.quote_id where q.jobber_id = 'quote:9001') = 1250000, 'price refreshed';
+  assert (select status from payment_milestones where jobber_id = 'invoice:77001') = 'paid', 'invoice paid refreshed';
+  assert (select status from leads where jobber_id = 'request:R1') in ('won', 'quoted'), 'lead moved on';
+end $$;
+rollback;
+\echo 'JOBBER SYNC CHECKS PASSED'

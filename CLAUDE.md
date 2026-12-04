@@ -159,6 +159,14 @@ Planning docs (source of truth for business rules):
 - Completion: review request task ("Ask X for a review", companies.google_review_url) + 30/90-day calls go to the front office.
 - Schedule drafting already exists in the app (ProjectField "Draft timeline" from production rates); no SQL version.
 
+## Weekly Jobber sync (skill .claude/skills/jobber-sync, scripts/jobber-load.py, 20261207001800_jobber_refresh.sql)
+- Until cutover the live app is refreshed from Jobber every Friday (scheduled task "Jobber → app weekly sync", 4:37 PM Pacific,
+  fresh session). Pull through the Jobber connector (read-only), write JSON lines per kind, load with jobber-load.py as the owner.
+- import_jobber now refreshes what it imported before (quote approved/archived, invoice paid, CO signed, lead converted), only on
+  projects.imported rows, status only forward; app-made projects are never touched. jobber_syncs logs every run (window per company).
+- The Jobber connector reaches one account at a time: Lisa York (Fair Oaks) = FiveSTAR. Capital is its own Jobber account.
+- Client jobber_id = 'client:' || Jobber's encoded client id; quotes 'quote:<n>', invoices 'invoice:<n>', payments 'payment:invoice-<n>'.
+
 ## Live database
 - Supabase project `fivestarcapital`, ref `vthbsuwaeapizefqipjp` (us-east-1).
 - Apply SQL with `python3 scripts/supabase-sql.py vthbsuwaeapizefqipjp <files...>` (Management API;
