@@ -34,7 +34,7 @@ Look up the last sync: `select max(ran_at) from jobber_syncs where company_id = 
 
 ## Pull (Jobber connector, read-only)
 
-Use the largest page size (`limit` 100 for clients/quotes, 50 for the rest) and follow `pageInfo.endCursor`. Big pulls
+Big pages may come back as a saved file instead of inline: read that file with a short Python script rather than retyping it. Use the largest page size (`limit` 100 for clients/quotes, 50 for the rest) and follow `pageInfo.endCursor`. Big pulls
 fill context fast: run one subagent per kind (or per range of pages) and have each write its own file. Write JSON lines
 (one record per line, `ensure_ascii` off is fine) into `$SCRATCH/jobber/<slug>/<kind>.jsonl` with exactly these keys
 (drop empty ones; money in dollars as Jobber gives it; timestamps exactly as Jobber gives them, ISO with `Z`):
@@ -46,7 +46,7 @@ fill context fast: run one subagent per kind (or per range of pages) and have ea
 | quotes.jsonl | `quotenumber`, `clientname`, `title`, `status`, `total`, `createdat`, `sentat`, `approvedat` |
 | jobs.jsonl | `jobnumber`, `clientname`, `title`, `status`, `startat`, `completedat` |
 | invoices.jsonl | `invoicenumber`, `clientname`, `subject`, `status`, `total`, `issueddate` |
-| payments.jsonl | one per invoice with `paid` > 0: `paymentid` = `"invoice-<invoiceNumber>"`, `invoicenumber`, `clientname`, `amount` (= paid), `date` (= invoice updatedAt) |
+| payments.jsonl | one per invoice with `paid` > 0: `paymentid` = `"invoice-<invoiceNumber>"`, `invoicenumber`, `clientname`, `amount` (= paid), `date` (= invoice updatedAt). ALSO one per invoice with status `paid` but `paid` = 0 (deposits taken on the quote, change orders): `amount` = total, `date` = issueddate |
 
 Notes: clients whose name contains `CCL#` are subcontractors (the importer files them as subs; their quotes are kept as
 history only). Change orders, designs and warranty quotes are recognised from the title by the importer. Payment dates
