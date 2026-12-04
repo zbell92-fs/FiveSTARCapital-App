@@ -54,6 +54,9 @@ def main():
         if os.path.exists(p):
             with open(p, encoding="utf-8") as f:
                 rows[k] = [json.loads(line) for line in f if line.strip()]
+            # Oldest first, so an original quote is imported before its change orders and an invoice before its payment.
+            when = lambda r: r.get("createdat") or r.get("issueddate") or r.get("date") or r.get("startat") or ""
+            rows[k].sort(key=lambda r: (when(r) == "", when(r)))
     print("rows:", {k: len(v) for k, v in rows.items()})
     if dry or not rows:
         return

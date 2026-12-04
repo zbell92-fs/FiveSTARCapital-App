@@ -1355,3 +1355,20 @@ do $$ declare b1 uuid := gen_random_uuid(); b2 uuid := gen_random_uuid(); co uui
 end $$;
 rollback;
 \echo 'JOBBER SYNC CHECKS PASSED'
+
+-- Jobber sync: a job with no quote becomes its own project; its invoice then lands on it. Rolls back.
+begin;
+do $$ declare b uuid := gen_random_uuid(); co uuid := '11111111-0000-0000-0000-000000000001'; r jsonb; begin
+  perform set_config('request.jwt.claim.sub', 'aaaaaaaa-1111-1111-1111-111111111111', true);
+  insert into import_rows (batch, company_id, kind, row) values
+    (b, co, 'jobs', '{"jobnumber":"13","clientname":"Old Job Client","title":"Old Job Client - Front yard - RD","status":"archived","total":8400,"createdat":"2025-04-01T17:00:00Z","completedat":"2025-05-01T17:00:00Z"}'),
+    (b, co, 'jobs', '{"jobnumber":"14","clientname":"Old Job Client","title":"Old Job Client - Change Order 1"}'),
+    (b, co, 'invoices', '{"invoicenumber":"15001","clientname":"Old Job Client","subject":"Final","status":"paid","total":8400,"issueddate":"2025-05-02T17:00:00Z"}');
+  r := import_jobber(b);
+  assert (select status from projects where jobber_id = 'job:13') = 'complete', 'job became a completed project';
+  assert (select sum(l.unit_price) from quote_lines l join quotes q on q.id = l.quote_id where q.jobber_id = 'job:13') = 840000, 'job total is the contract';
+  assert exists (select 1 from payment_milestones m join projects p on p.id = m.project_id where m.jobber_id = 'invoice:15001' and p.jobber_id = 'job:13'), 'invoice lands on it';
+  assert (select count(*) from projects where jobber_id like 'job:%' and imported and client_id = (select client_id from projects where jobber_id = 'job:13')) = 1, 'change order job does not make a project';
+end $$;
+rollback;
+\echo 'JOBBER JOB-ONLY CHECKS PASSED'
