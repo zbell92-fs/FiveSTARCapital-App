@@ -16,6 +16,9 @@ import csv, json, os, re, sys
 FILES = {"quotes": "QUOTES.csv", "jobs": "JOBS.csv", "invoices": "INVOICES.csv"}
 
 
+KEEP = set(['address', 'amount', 'amount$', 'approved', 'approveddate', 'assessmentassignedto', 'assignedto', 'billingaddress', 'billingcity', 'billingpostalcode', 'billingstreet', 'billingstreet1', 'billingzip', 'billingzipcode', 'city', 'client', 'clientemail', 'clientid', 'clientname', 'clientnumber', 'clientphone', 'closed', 'closeddate', 'companyname', 'completed', 'completedat', 'completeddate', 'contactname', 'converteddate', 'created', 'createdat', 'createddate', 'date', 'datecreated', 'datepaid', 'description', 'details', 'displayname', 'drafteddate', 'email', 'emailaddress', 'emails', 'entrydate', 'firstname', 'id', 'invoice', 'invoiceno', 'invoicenumber', 'invoices', 'invoicetotal', 'issued', 'issueddate', 'jid', 'job', 'jobnumber', 'jobtitle', 'jobtotal', 'lastname', 'leadsource', 'mainphone', 'mainphones', 'method', 'mobilephones', 'name', 'number', 'paiddate', 'paymentamount', 'paymentdate', 'paymentid', 'paymentmethod', 'paymenttype', 'phone', 'phonenumber', 'postalcode', 'property', 'propertyaddress', 'propertycity', 'propertystreet', 'propertystreet1', 'propertyzipcode', 'quote', 'quoteno', 'quotenumber', 'quotestatus', 'quotetitle', 'quotetotal', 'receiveddate', 'request', 'requestdate', 'requestdetails', 'requestid', 'requestnumber', 'salesperson', 'salespersonname', 'scheduledstart', 'sent', 'sentat', 'sentdate', 'serviceaddress', 'servicedetails', 'source', 'start', 'startat', 'startdate', 'status', 'street', 'street1', 'subject', 'subtotal', 'tags', 'title', 'total', 'total$', 'totalprice', 'transactionid', 'type', 'zip', 'zipcode'] + ["accountname", "paid", "amountpaid", "markedpaiddate", "jobberid"])
+
+
 def norm(k):
     return re.sub(r"[^a-z0-9$]", "", (k or "").lower())
 
@@ -23,7 +26,7 @@ def norm(k):
 def read(path):
     with open(path, encoding="utf-8-sig", newline="") as f:
         for row in csv.DictReader(f):
-            yield {norm(k): (v or "").strip() for k, v in row.items() if k and (v or "").strip()}
+            yield {norm(k): (v or "").strip() for k, v in row.items() if k and (v or "").strip() and norm(k) in KEEP}
 
 
 def main():
