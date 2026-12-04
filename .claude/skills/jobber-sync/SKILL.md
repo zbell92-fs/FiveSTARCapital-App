@@ -20,6 +20,20 @@ The Jobber connector reaches ONE Jobber account at a time. Check which by search
 connector is signed in to Capital (Tim switches it in claude.ai connector settings). Never load one company's Jobber data
 under the other company's slug. If only FiveSTAR is reachable, sync FiveSTAR and say Capital was skipped and why.
 
+## Tim's PC: the "Jobber API" folder (Capital, and FiveSTAR too)
+
+Tim's own Jobber API app reaches BOTH companies. Its exports for this app land on his PC in the "Jobber API" folder,
+which this session reaches through Remote Control (`list_computer_folders`, then `request_computer_folder` for
+"Jobber API"). Treat the folder as read-only and never open `tokens_*.json`.
+1. Read `app_export\STATUS.json` first: it says when the data was pulled and which files and counts are there.
+   If the pull is older than this week's window, say so in the report (the data is still loaded).
+2. Then read the JSON-lines files it lists, e.g. `app_export\capital\quotes.jsonl`, `jobs.jsonl`, `invoices.jsonl`,
+   `payments.jsonl`, `requests.jsonl` (same keys as Jobber's export columns, normalised; import_jobber reads them as is),
+   copy them into `$SCRATCH/jobber/<slug>/` and load with `scripts/jobber-load.py` as below.
+3. The folder refreshes itself on Tim's PC, so every read picks up fresh data; nothing has to be sent.
+If the folder is not offered (PC off, Remote Control not running), use the Jobber connector for the company it reaches
+and report that the other company was skipped because the PC was not reachable.
+
 ## Window
 
 Look up the last sync: `select max(ran_at) from jobber_syncs where company_id = (select id from companies where slug = '<slug>')`
