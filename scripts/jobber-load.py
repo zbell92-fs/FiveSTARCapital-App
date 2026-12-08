@@ -11,6 +11,7 @@ Rows go into import_rows as the owner (receives_owner_tasks, Tim) and import_job
 Re-running is safe: every record is keyed by its Jobber number, and records imported before are refreshed, not doubled.
 The Management API token is injected by the session's network proxy (or SUPABASE_ACCESS_TOKEN locally)."""
 import json, os, sys, urllib.request, uuid
+from datetime import datetime
 
 KINDS = ["clients", "requests", "quotes", "jobs", "invoices", "payments"]
 CHUNK = 400
@@ -29,6 +30,29 @@ def run(ref, sql):
             return json.loads(r.read().decode() or "[]")
     except urllib.error.HTTPError as e:
         sys.exit(f"FAIL {e.code} {e.read().decode()[:1500]}")
+
+
+DATE_KEYS = ("drafteddate", "createddate", "sentdate", "approveddate", "converteddate", "issueddate", "closeddate",
+             "markedpaiddate", "date")
+
+
+def tidy(kind, r):
+    """Files from Tim's PC export (app_export\\<company>\\*.jsonl) use Jobber's export columns: "-" for empty, dates
+    like "Dec 03, 2026", requests keyed by "jobberid". Normalise them so sorting and re-runs work; connector rows pass through."""
+    r = {k: v for k, v in r.items() if v not in ("-", "", None)}
+    for k in DATE_KEYS:
+        if isinstance(r.get(k), str):
+            try:
+                r[k] = datetime.strptime(r[k], "%b %d, %Y").strftime("%Y-%m-%dT12:00:00")
+            except ValueError:
+                pass
+    if kind == "requests" and "jobberid" in r and "requestid" not in r:
+        r["requestid"] = r["jobberid"]
+    if "createdat" not in r:
+        c = r.get("createddate") or r.get("drafteddate") or (r.get("issueddate") if kind == "invoices" else None) or r.get("date")
+        if c:
+            r["createdat"] = c
+    return r
 
 
 def lit(s):
@@ -53,7 +77,7 @@ def main():
         p = os.path.join(folder, f"{k}.jsonl")
         if os.path.exists(p):
             with open(p, encoding="utf-8") as f:
-                rows[k] = [json.loads(line) for line in f if line.strip()]
+                rows[k] = [tidy(k, json.loads(line)) for line in f if line.strip()]
             # Oldest first, so an original quote is imported before its change orders and an invoice before its payment.
             when = lambda r: r.get("createdat") or r.get("issueddate") or r.get("date") or r.get("startat") or ""
             rows[k].sort(key=lambda r: (when(r) == "", when(r)))

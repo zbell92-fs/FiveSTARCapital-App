@@ -30,9 +30,17 @@ which this session reaches through Remote Control (`list_computer_folders`, then
 2. Then read the JSON-lines files it lists, e.g. `app_export\capital\quotes.jsonl`, `jobs.jsonl`, `invoices.jsonl`,
    `payments.jsonl`, `requests.jsonl` (same keys as Jobber's export columns, normalised; import_jobber reads them as is),
    copy them into `$SCRATCH/jobber/<slug>/` and load with `scripts/jobber-load.py` as below.
-3. The folder refreshes itself on Tim's PC, so every read picks up fresh data; nothing has to be sent.
+3. The folder refreshes itself on Tim's PC (every 2 hours, 7:20 AM-7:20 PM), so every read picks up fresh data.
+   Those files use Jobber's export columns ("-" for empty, "Dec 03, 2026" dates); jobber-load.py tidies them itself.
+   Fallback when the folder is not offered: Tim drags `app_export\capital_jsonl_<date>.zip` into the chat (Dec 8 first load came that way).
 If the folder is not offered (PC off, Remote Control not running), use the Jobber connector for the company it reaches
 and report that the other company was skipped because the PC was not reachable.
+
+## Company keys (do not undo)
+
+Both Jobber accounts number quotes, jobs and invoices from 1. FiveSTAR keeps plain keys (`quote:375`); every other company's
+keys carry its slug (`capital:quote:375`, migration 20261207002100). The first Capital load (before that) refreshed FiveSTAR
+records with the same numbers; scripts/repair-jobber-collision.sql fixed it and FiveSTAR was reloaded from its own rows.
 
 ## Window
 

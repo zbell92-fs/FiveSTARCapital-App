@@ -166,6 +166,8 @@ Planning docs (source of truth for business rules):
   projects.imported rows, status only forward; app-made projects are never touched. jobber_syncs logs every run (window per company).
 - The Jobber connector reaches one account at a time: Lisa York (Fair Oaks) = FiveSTAR. Capital is its own Jobber account.
 - Client jobber_id = 'client:' || Jobber's encoded client id; quotes 'quote:<n>', invoices 'invoice:<n>', payments 'payment:invoice-<n>'.
+  These plain keys are FiveSTAR's; every other company's carry its slug ('capital:quote:<n>', 20261207002100) because both
+  Jobber accounts number from 1. Capital loaded Dec 8 from Tim's PC export (379 projects); jclient also matches normalised names.
 
 ## Live database
 - Supabase project `fivestarcapital`, ref `vthbsuwaeapizefqipjp` (us-east-1).

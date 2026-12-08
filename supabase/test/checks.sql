@@ -1372,3 +1372,44 @@ do $$ declare b uuid := gen_random_uuid(); co uuid := '11111111-0000-0000-0000-0
 end $$;
 rollback;
 \echo 'JOBBER JOB-ONLY CHECKS PASSED'
+
+-- Jobber sync matching: differently spelled client names, jobs naming their quote, invoices listed on a job. Rolls back.
+begin;
+do $$ declare b uuid := gen_random_uuid(); co uuid := '11111111-0000-0000-0000-000000000001'; r jsonb; begin
+  perform set_config('request.jwt.claim.sub', 'aaaaaaaa-1111-1111-1111-111111111111', true);
+  insert into import_rows (batch, company_id, kind, row) values
+    (b, co, 'quotes', '{"quote":"9301","clientname":"Renee  and Bruce Matchtest","title":"Matchtest - Backyard","status":"Converted","total$":"30000.00","createdat":"2026-01-05T12:00:00"}'),
+    (b, co, 'quotes', '{"quote":"9302","clientname":"Renee & Bruce Matchtest","title":"Matchtest - Change Order Boulders","status":"Approved","total$":"900.00","createdat":"2026-02-01T12:00:00"}'),
+    (b, co, 'jobs',   '{"job":"9303","quote":"9301","clientname":"Rene Matchtest","title":"Matchtest - Backyard - RD","invoices":"19001, 19002","createdat":"2026-01-10T12:00:00"}'),
+    (b, co, 'invoices', '{"invoice":"19002","clientname":"R. Matchtest","subject":"For Services Rendered","status":"Paid","total$":"15000.00","issueddate":"2026-03-01T12:00:00"}');
+  r := import_jobber(b);
+  assert (r->>'errors')::int = 0, 'matching import has no errors: ' || r::text;
+  assert exists (select 1 from change_orders c join projects p on p.id = c.project_id where c.jobber_id = 'quote:9302' and p.jobber_id = 'quote:9301'), 'CO finds the project by normalised name';
+  assert (select status from projects where jobber_id = 'quote:9301') = 'in_progress', 'job finds its quote by number';
+  assert exists (select 1 from payment_milestones m join projects p on p.id = m.project_id where m.jobber_id = 'invoice:19002' and p.jobber_id = 'quote:9301'), 'invoice follows its job';
+  assert jclient(co, 'Somebody & Else Matchtest') is null, 'no loose match without a project';
+end $$;
+rollback;
+\echo 'JOBBER MATCHING CHECKS PASSED'
+
+-- Jobber sync: the two Jobber accounts reuse numbers; a Capital quote #9401 must not touch FiveSTAR's #9401. Rolls back.
+begin;
+do $$ declare b1 uuid := gen_random_uuid(); b2 uuid := gen_random_uuid(); fs uuid := '11111111-0000-0000-0000-000000000001';
+  cap uuid := '11111111-0000-0000-0000-000000000002'; r jsonb; begin
+  perform set_config('request.jwt.claim.sub', 'aaaaaaaa-1111-1111-1111-111111111111', true);
+  insert into import_rows (batch, company_id, kind, row) values
+    (b1, fs, 'quotes', '{"quote":"9401","clientname":"Five Keytest","title":"Five Keytest - Front","status":"Awaiting response","total$":"10000.00","createdat":"2026-03-01T12:00:00"}');
+  r := import_jobber(b1);
+  insert into import_rows (batch, company_id, kind, row) values
+    (b2, cap, 'quotes', '{"quote":"9401","clientname":"Cap Keytest","title":"Cap Keytest - Back","status":"Approved","total$":"55000.00","createdat":"2026-03-02T12:00:00"}'),
+    (b2, cap, 'invoices', '{"invoice":"9402","clientname":"Cap Keytest","subject":"Deposit","status":"Paid","total$":"1000.00","issueddate":"2026-03-03T12:00:00"}');
+  r := import_jobber(b2);
+  assert (r->>'errors')::int = 0, 'capital import has no errors: ' || r::text;
+  assert (select status from projects where jobber_id = 'quote:9401') = 'quoting', 'FiveSTAR quote untouched';
+  assert (select company_id from projects where jobber_id = 'quote:9401') = fs, 'plain key stays FiveSTAR';
+  assert (select sum(l.unit_price) from quote_lines l join quotes q on q.id = l.quote_id where q.jobber_id = 'quote:9401') = 1000000, 'FiveSTAR price untouched';
+  assert (select company_id from projects where jobber_id = 'capital:quote:9401') = cap, 'Capital gets its own project';
+  assert exists (select 1 from payment_milestones where jobber_id = 'capital:invoice:9402'), 'Capital invoice key carries the company';
+end $$;
+rollback;
+\echo 'JOBBER COMPANY KEY CHECKS PASSED'
