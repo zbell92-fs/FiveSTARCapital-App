@@ -52,6 +52,21 @@ export interface ProjectView {
   payments: number[];
   subs: SubView[];
   changeOrders: ChangeOrderView[];
+  /** Scope of work: the sold install quote's lines, or the latest proposed quote while quoting. */
+  scope?: ScopeView;
+  design?: { status: string; designer?: string; conceptAt?: string; finalAt?: string };
+  jobWalkAt?: string;
+  completedAt?: string;
+  onHold?: boolean;
+  imported?: boolean;
+}
+
+export interface ScopeLine extends PricedLine { subId?: string; section?: string }
+export interface ScopeView {
+  quoteStatus: string; // draft | sent | client_signed | countersigned | ...
+  sold: boolean;
+  lines: ScopeLine[];
+  changeOrders: { id: string; number: number; title: string; status: CoStatus; internal: boolean; lines: ScopeLine[] }[];
 }
 
 export interface Me {
@@ -87,6 +102,12 @@ export function sampleProjects(): ProjectView[] {
       })),
       changeOrders: p.changeOrders.map((c, i) => ({ id: `${p.id}-co${i}`, number: i + 1, reviewed: true, title: c.title, price: totals(c.lines).price, cost: totals(c.lines).cost, signed: c.signed,
         status: (c.signed ? "client_signed" : "draft") as CoStatus, internal: false, flagged: false })),
+      scope: {
+        quoteStatus: "countersigned", sold: true,
+        lines: p.lines.map((l) => ({ ...l, subId: p.assignments[l.id] })),
+        changeOrders: p.changeOrders.map((c, i) => ({ id: `${p.id}-co${i}`, number: i + 1, title: c.title, internal: false,
+          status: (c.signed ? "client_signed" : "sent") as CoStatus, lines: c.lines.map((l) => ({ ...l })) })),
+      },
     };
   });
 }
@@ -125,15 +146,16 @@ export async function loadMe(): Promise<Me | null> {
 export async function loadProjects(): Promise<ProjectView[]> {
   const { data, error } = await supabase
     .from("projects")
-    .select(`id, name, status, salesperson_id, pm_id,
+    .select(`id, name, status, salesperson_id, pm_id, job_walk_at, completed_at, on_hold, imported,
       company:companies(slug),
       client:clients(name),
       property:properties(city),
       salesperson:profiles!projects_salesperson_id_fkey(full_name),
       pm:profiles!projects_pm_id_fkey(full_name),
-      quotes(kind, status, quote_lines(*)),
+      quotes(id, kind, status, created_at, quote_sections(id, name), quote_lines(*)),
+      design_contracts(status, concept_meeting_at, final_at, designer:profiles!design_contracts_designer_id_fkey(full_name)),
       client_payments(amount),
-      change_orders(id, title, number, type, status, owner_flagged, owner_reviewed_at, change_order_lines(quantity, unit_cost, unit_price, subcontractor_id)),
+      change_orders(id, title, number, type, status, owner_flagged, owner_reviewed_at, change_order_lines(id, description, quantity, unit, unit_cost, unit_price, subcontractor_id)),
       sub_contracts(id, status, subcontractor:subcontractors(id, company_name),
         sub_contract_lines(id, description, quantity, unit, unit_cost),
         sub_milestones(name, amount))`)
@@ -144,8 +166,28 @@ export async function loadProjects(): Promise<ProjectView[]> {
     const sold = (p.quotes ?? []).filter((q: Row) => q.kind === "install" && q.status === "countersigned");
     const lines: PricedLine[] = sold.flatMap((q: Row) => (q.quote_lines ?? []).map(toLine));
     const cos: Row[] = (p.change_orders ?? []).sort((a: Row, b: Row) => a.number - b.number);
-    const coLines = (co: Row) => (co.change_order_lines ?? []).map((l: Row) => toLine({ ...l, id: "", description: "", unit: "" }));
+    const coLines = (co: Row) => (co.change_order_lines ?? []).map((l: Row) => toLine(l));
+    // Scope: the sold install quote; while quoting, the newest install quote that is not declined.
+    const installs: Row[] = (p.quotes ?? []).filter((q: Row) => q.kind === "install")
+      .sort((a: Row, b: Row) => String(b.created_at).localeCompare(String(a.created_at)));
+    const scopeQuote = installs.find((q) => q.status === "countersigned") ?? installs.find((q) => q.status !== "declined");
+    const scopeLine = (q: Row) => (l: Row): ScopeLine => ({ ...toLine(l), subId: l.subcontractor_id ?? undefined,
+      section: (q.quote_sections ?? []).find((x: Row) => x.id === l.section_id)?.name });
+    const dc = Array.isArray(p.design_contracts) ? p.design_contracts[0] : p.design_contracts;
     return {
+      scope: scopeQuote ? {
+        quoteStatus: scopeQuote.status, sold: scopeQuote.status === "countersigned",
+        lines: (scopeQuote.quote_lines ?? []).sort((a: Row, b: Row) => (a.sort ?? 0) - (b.sort ?? 0)).map(scopeLine(scopeQuote)),
+        changeOrders: cos.filter((co) => co.status !== "void").map((co) => ({
+          id: co.id, number: co.number, title: co.title, status: co.status as CoStatus, internal: co.type === "internal",
+          lines: (co.change_order_lines ?? []).map((l: Row): ScopeLine => ({ ...toLine(l), subId: l.subcontractor_id ?? undefined })),
+        })),
+      } : undefined,
+      design: dc ? { status: dc.status, designer: dc.designer?.full_name, conceptAt: dc.concept_meeting_at ?? undefined, finalAt: dc.final_at ?? undefined } : undefined,
+      jobWalkAt: p.job_walk_at ?? undefined,
+      completedAt: p.completed_at ?? undefined,
+      onHold: !!p.on_hold,
+      imported: !!p.imported,
       id: p.id,
       company: (p.company?.slug ?? "fivestar") as CompanySlug,
       client: p.client?.name ?? "",

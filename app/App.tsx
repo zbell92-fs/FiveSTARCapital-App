@@ -1,3 +1,4 @@
+import { ScopeOfWork, StageBar } from "./src/ProjectPage";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, SafeAreaView, ScrollView, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
@@ -391,7 +392,8 @@ function App() {
 
 function ProjectDetail({ project, s, wide, canEdit, subs, onBack, onNewCO, onQuote, onChanged }: { project: ProjectView; s: S; wide: boolean; canEdit: boolean; subs: SubOption[]; onBack: () => void; onNewCO: () => void; onQuote: () => void; onChanged: () => void }) {
   const c = COMPANIES[project.company];
-  const [tab, setTab] = useState<"overview" | "ledger" | "money" | "design" | "photos" | "subs" | "cos" | FieldTab>(wide ? "ledger" : "overview");
+  const [tab, setTab] = useState<"scope" | "money" | "design" | "field" | "subs" | "cos" | "photos">("scope");
+  const [fieldTab, setFieldTab] = useState<FieldTab>("schedule");
   const signedCOs = project.changeOrders.filter((co) => co.signed);
   const subName = Object.fromEntries(project.subs.map((x) => [x.id, x.name]));
   const ledger = projectLedger(
@@ -401,11 +403,12 @@ function ProjectDetail({ project, s, wide, canEdit, subs, onBack, onNewCO, onQuo
     }])),
   );
   const unsigned = project.subs.filter((x) => !x.signed).length;
+  // Seven sections (were twelve tabs); the page opens on the scope of work.
   const tabs: [typeof tab, string][] = [
-    ...(wide ? [] : [["overview", "Overview"]] as [typeof tab, string][]),
-    ["ledger", "Ledger"], ["money", "Money"], ["design", "Design"], ["subs", `Subs ${project.subs.length}`], ["cos", wide ? `Change orders ${project.changeOrders.length}` : `COs ${project.changeOrders.length}`],
-    ["schedule", "Schedule"], ["photos", "Photos"], ["field", "Field log"], ["punch", "Punch list"], ["permits", "Permits"], ["warranty", "Warranty"]];
-  const activeTab = wide && tab === "overview" ? "ledger" : tab;
+    ["scope", "Scope"], ["money", "Money"], ["design", "Design"], ["field", "Schedule & field"],
+    ["subs", `Subs ${project.subs.length}`], ["cos", wide ? `Change orders ${project.changeOrders.length}` : `COs ${project.changeOrders.length}`], ["photos", "Photos & files"]];
+  const fieldTabs: [FieldTab, string][] = [["schedule", "Schedule"], ["field", "Field log"], ["punch", "Punch list"], ["permits", "Permits"], ["warranty", "Warranty"]];
+  const activeTab = tab;
 
   const hero = (
     <View style={[s.hero, wide && { flex: 1.4, marginBottom: 0 }]}>
@@ -433,29 +436,31 @@ function ProjectDetail({ project, s, wide, canEdit, subs, onBack, onNewCO, onQuo
     ? <View style={[s.tabs, { flexDirection: "row", flexWrap: "wrap" }]}>{tabButtons}</View>
     : <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.tabs}>{tabButtons}</ScrollView>;
 
-  const isField = ["schedule", "field", "punch", "permits", "warranty"].includes(activeTab);
   const tabContent = (
     <>
+      {activeTab === "scope" && <ScopeOfWork s={s} project={project} subs={subs} showPrice />}
       {activeTab === "photos" && <PhotosTab s={s} projectId={project.id} canEdit={canEdit} isStaff={canEdit} />}
       {activeTab === "design" && <DesignTab s={s} project={project} canEdit={canEdit} company={project.company} />}
-      {activeTab === "money" && <ProjectMoneyTab s={s} project={project} canEdit={canEdit} onChanged={onChanged} />}
-      {isField && <ProjectField s={s} project={project} subs={subs} canEdit={canEdit} tab={activeTab as FieldTab} onNewCO={onNewCO} />}
-      {activeTab === "overview" && (
-        <View>
-          {hero}
-          <View style={s.statRow}>{stats}</View>
-          <Text style={s.h2}>Details</Text>
-          <View style={s.rowWrap}>
-            <Text style={s.prop}>● {project.status}</Text>
-            <Text style={s.prop}>Sales · {project.salesperson}</Text>
-            <Text style={s.prop}>PM · {project.pm}</Text>
-            <Text style={s.prop}>CSLB #{c.license}</Text>
+      {activeTab === "field" && (
+        <>
+          <View style={[s.rowWrap, { marginTop: 4 }]}>
+            {fieldTabs.map(([k, l]) => (
+              <Pressable key={k} onPress={() => setFieldTab(k)} style={[s.chip, { marginTop: 6 }, fieldTab === k && s.chipOn]}>
+                <Text style={[s.chipText, fieldTab === k && s.chipTextOn]}>{l}</Text>
+              </Pressable>
+            ))}
           </View>
-          {warning}
+          <ProjectField s={s} project={project} subs={subs} canEdit={canEdit} tab={fieldTab} onNewCO={onNewCO} />
+        </>
+      )}
+      {activeTab === "money" && (
+        <View style={{ marginTop: 8 }}>
+          <View style={[s.row, { gap: 12, marginVertical: 0 }]}>{hero}{wide && stats}</View>
+          {!wide && <View style={s.statRow}>{stats}</View>}
         </View>
       )}
-      {activeTab === "ledger" && <CostPanel s={s} projectId={project.id} canEdit={canEdit} />}
-      {activeTab === "ledger" && (
+      {activeTab === "money" && <CostPanel s={s} projectId={project.id} canEdit={canEdit} />}
+      {activeTab === "money" && (
         <View style={wide ? s.gridTwo : { marginTop: 4 }}>
           <View style={wide && s.gridItem}><LedgerCard s={s} name="Client" row={ledger.client} /></View>
           {Object.entries(ledger.subs).map(([id, r]) => (
@@ -463,6 +468,7 @@ function ProjectDetail({ project, s, wide, canEdit, subs, onBack, onNewCO, onQuo
           ))}
         </View>
       )}
+      {activeTab === "money" && <ProjectMoneyTab s={s} project={project} canEdit={canEdit} onChanged={onChanged} />}
       {activeTab === "subs" && (
         <View style={wide ? s.gridTwo : { marginTop: 4 }}>
           {project.subs.length === 0 && <Text style={s.muted}>No subs assigned yet.</Text>}
@@ -508,7 +514,10 @@ function ProjectDetail({ project, s, wide, canEdit, subs, onBack, onNewCO, onQuo
   );
 
   if (wide) {
-    const props: [string, string][] = [["Status", project.status], ["Salesperson", project.salesperson], ["Project manager", project.pm],
+    const props: [string, string][] = [["Status", project.status], ["Salesperson", project.salesperson],
+      ...(project.design ? [["Designer", project.design.designer ?? "Not offered yet"]] as [string, string][] : []),
+      ["Project manager", project.pm], ["Sub" + (project.subs.length > 1 ? "s" : ""), project.subs.map((x) => x.name).join(", ") || "None yet"],
+      ["Contract", `${whole(ledger.client.revised)} · paid ${whole(ledger.client.paid)}`], ["Balance due", whole(ledger.client.balance)],
       ["Location", project.city || "–"], ["Company", c.name], ["CSLB license", `#${c.license}`]];
     return (
       <View>
@@ -528,7 +537,7 @@ function ProjectDetail({ project, s, wide, canEdit, subs, onBack, onNewCO, onQuo
         <View style={s.hairline} />
         <View style={s.twoCol}>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <View style={[s.row, { gap: 12, marginVertical: 0 }]}>{hero}{stats}</View>
+            <StageBar s={s} project={project} wide />
             {tabBar}
             {tabContent}
           </View>
@@ -559,6 +568,9 @@ function ProjectDetail({ project, s, wide, canEdit, subs, onBack, onNewCO, onQuo
       <Text style={s.eyebrow}>{c.name} · #{project.id.slice(0, 6).toUpperCase()}</Text>
       <Text style={s.title}>{project.client}</Text>
       <Text style={s.muted}>{project.name}{project.city ? ` · ${project.city}` : ""}</Text>
+      <StageBar s={s} project={project} wide={false} />
+      <Text style={s.tdMuted}>Sales · {project.salesperson}{project.design ? ` · Design · ${project.design.designer ?? "not offered"}` : ""} · PM · {project.pm}{project.subs.length ? ` · Sub · ${project.subs.map((x) => x.name).join(", ")}` : ""}</Text>
+      {warning}
       <Pressable style={[s.button, s.buttonGhost]} onPress={onQuote}>
         <Text style={s.buttonGhostText}>{project.rawStatus === "quoting" ? "Build quote" : "View quote"}</Text>
       </Pressable>

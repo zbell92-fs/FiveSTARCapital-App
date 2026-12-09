@@ -662,6 +662,17 @@ do $$ declare v_before bigint; begin
   execute 'reset role';
   assert (select sum(unit_price) from quote_lines l join quotes q on q.id = l.quote_id where q.status = 'countersigned') = v_before, 'signed quote lines must not change';
 end $$;
+-- ...but staff can still READ the lines of signed quotes, change orders and sub contracts (the lock is for changes only).
+do $$ declare n_all int; n_seen int; begin
+  select count(*) into n_all from quote_lines l join quotes q on q.id = l.quote_id where q.status = 'countersigned';
+  perform set_config('request.jwt.claim.sub', '22222222-0000-0000-0000-000000000002', true);
+  execute 'set local role authenticated';
+  select count(*) into n_seen from quote_lines l join quotes q on q.id = l.quote_id where q.status = 'countersigned';
+  assert (select count(*) from sub_contract_lines l join sub_contracts c on c.id = l.sub_contract_id where c.status = 'signed') > 0
+      or not exists (select 1 from sub_contracts where status = 'signed'), 'signed sub contract lines readable';
+  execute 'reset role';
+  assert n_all > 0 and n_seen = n_all, format('admin should read all %s signed quote lines, saw %s', n_all, n_seen);
+end $$;
 
 -- Pass-through fees: cost = price, and no commission on them.
 do $$ declare q uuid; p uuid; begin

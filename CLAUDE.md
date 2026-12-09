@@ -169,6 +169,13 @@ Planning docs (source of truth for business rules):
   These plain keys are FiveSTAR's; every other company's carry its slug ('capital:quote:<n>', 20261207002100) because both
   Jobber accounts number from 1. Capital loaded Dec 8 from Tim's PC export (379 projects); jclient also matches normalised names.
 
+## Project page (app/src/ProjectPage.tsx, Dec 9)
+- Opens on the scope of work. Top: StageBar (Lead > Design > Quote > Sold > Building > Done) + nextStep() = what's next and whose turn.
+  ScopeOfWork groups the sold (else latest proposed) install quote's lines by sub ("No sub yet"), change orders as their own
+  cards (unsigned ones not in the total), current contract. Seven sections replace the twelve tabs (Schedule & field holds
+  schedule / field log / punch / permits / warranty as chips). Desktop rail: people + contract / paid / balance.
+- 20261207002200: the signed-document line locks are now INSERT/UPDATE/DELETE only (before, they hid signed lines from reads).
+
 ## Live database
 - Supabase project `fivestarcapital`, ref `vthbsuwaeapizefqipjp` (us-east-1).
 - Apply SQL with `python3 scripts/supabase-sql.py vthbsuwaeapizefqipjp <files...>` (Management API;
