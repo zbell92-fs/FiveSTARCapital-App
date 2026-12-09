@@ -1424,3 +1424,37 @@ do $$ declare b1 uuid := gen_random_uuid(); b2 uuid := gen_random_uuid(); fs uui
 end $$;
 rollback;
 \echo 'JOBBER COMPANY KEY CHECKS PASSED'
+
+-- Jobber line items replace the one-line placeholder once; sections, options, discount; contract total unchanged. Rolls back.
+begin;
+do $$ declare b uuid := gen_random_uuid(); b2 uuid := gen_random_uuid(); b3 uuid := gen_random_uuid(); co uuid := '11111111-0000-0000-0000-000000000001'; r jsonb; q uuid; begin
+  perform set_config('request.jwt.claim.sub', 'aaaaaaaa-1111-1111-1111-111111111111', true);
+  insert into import_rows (batch, company_id, kind, row) values
+    (b, co, 'quotes', '{"quote":"9501","clientname":"Lines Test","title":"Lines Test - Backyard","status":"Converted","total$":"10450.00","createdat":"2026-04-01T12:00:00"}'),
+    (b, co, 'quotes', '{"quote":"9502","clientname":"Lines Test","title":"Lines Test - Change Order 1","status":"Approved","total$":"600.00","createdat":"2026-05-01T12:00:00"}');
+  r := import_jobber(b);
+  insert into import_rows (batch, company_id, kind, row) values
+    (b2, co, 'quote_lines', '{"quotenumber":"9501","total":10450,"lines":[
+      {"name":"Hardscape","textOnly":true,"sortOrder":0},
+      {"name":"Paver patio","description":"400 sq ft","quantity":400,"unitPrice":25,"sortOrder":1},
+      {"name":"Lighting","textOnly":true,"sortOrder":2},
+      {"name":"Path lights","quantity":3,"unitPrice":200,"sortOrder":3},
+      {"name":"Fire pit","quantity":1,"unitPrice":2000,"optional":true,"sortOrder":4}]}'),
+    (b2, co, 'quote_lines', '{"quotenumber":"9502","total":600,"lines":[{"name":"Boulders","quantity":3,"unitPrice":200}]}'),
+    (b2, co, 'quote_lines', '{"quotenumber":"9999","total":5,"lines":[]}');
+  r := import_jobber_lines(b2);
+  assert (r->>'done')::int = 2 and (r->>'skipped')::int = 1, 'lines import: ' || r::text;
+  select id into q from quotes where jobber_id = 'quote:9501';
+  assert (select count(*) from quote_lines where quote_id = q and description like 'Jobber quote #%') = 0, 'placeholder removed';
+  assert (select count(*) from quote_sections where quote_id = q) = 2, 'text-only lines become sections';
+  assert (select s.name from quote_lines l join quote_sections s on s.id = l.section_id where l.quote_id = q and l.description like 'Path lights%') = 'Lighting', 'line in its section';
+  assert (select option_selected from quote_lines where quote_id = q and description like 'Fire pit%') = false, 'option not in total stays unchosen';
+  assert (select sum(round(quantity * unit_price)) from quote_lines where quote_id = q and (not is_option or option_selected)) = 1045000, 'contract total unchanged';
+  assert exists (select 1 from quote_lines where quote_id = q and description like 'Discount / adjustment from Jobber%' and unit_price = -15000), 'difference kept as a discount line';
+  assert (select count(*) from change_order_lines l join change_orders c on c.id = l.change_order_id where c.jobber_id = 'quote:9502' and l.description = 'Boulders') = 1, 'CO gets its lines';
+  insert into import_rows (batch, company_id, kind, row) values (b3, co, 'quote_lines', '{"quotenumber":"9501","total":1,"lines":[{"name":"x","unitPrice":1}]}');
+  r := import_jobber_lines(b3);
+  assert (r->>'skipped')::int = 1, 'second run leaves the lines alone';
+end $$;
+rollback;
+\echo 'JOBBER LINE ITEM CHECKS PASSED'

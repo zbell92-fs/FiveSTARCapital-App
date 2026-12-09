@@ -4,7 +4,7 @@
 Usage: scripts/jobber-load.py PROJECT_REF COMPANY_SLUG DIR [--window-from ISO] [--dry-run]
 
 DIR holds one JSON-lines file per kind: clients.jsonl, requests.jsonl, quotes.jsonl, jobs.jsonl, invoices.jsonl,
-payments.jsonl (any may be missing). Each line is one record with the keys import_jobber() reads (see the skill), e.g.
+payments.jsonl, quote_lines.jsonl (any may be missing; quote_lines = {"quotenumber", "total", "lines": [Jobber lineItems]}). Each line is one record with the keys import_jobber() reads (see the skill), e.g.
   {"quotenumber": "793", "clientname": "Lisa York", "title": "Lisa York - Backyard", "status": "approved", "total": 26500,
    "createdat": "2026-05-01T16:31:19Z", "sentat": "...", "approvedat": "..."}
 Rows go into import_rows as the owner (receives_owner_tasks, Tim) and import_jobber(batch) runs per kind, in order.
@@ -13,7 +13,7 @@ The Management API token is injected by the session's network proxy (or SUPABASE
 import json, os, sys, urllib.request, uuid
 from datetime import datetime
 
-KINDS = ["clients", "requests", "quotes", "jobs", "invoices", "payments"]
+KINDS = ["clients", "requests", "quotes", "jobs", "invoices", "payments", "quote_lines"]
 CHUNK = 400
 
 
@@ -99,7 +99,8 @@ def main():
                 f"(select id from profiles where receives_owner_tasks and active order by created_at limit 1))"
                 for r in rows[k][i:i + CHUNK])
             run(ref, f"insert into import_rows (batch, company_id, kind, file_name, row, created_by) values\n{values};")
-        res = run(ref, f"begin; {who} select import_jobber({lit(batch)}) as r; commit;")
+        fn = "import_jobber_lines" if k == "quote_lines" else "import_jobber"
+        res = run(ref, f"begin; {who} select {fn}({lit(batch)}) as r; commit;")
         out = next((x["r"] for x in res if isinstance(x, dict) and "r" in x), res)
         errs = run(ref, f"select message, count(*) n from import_rows where batch = {lit(batch)} and status = 'error' "
                         f"group by message order by n desc limit 8;")

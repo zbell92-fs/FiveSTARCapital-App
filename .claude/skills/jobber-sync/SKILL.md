@@ -69,10 +69,17 @@ fill context fast: run one subagent per kind (or per range of pages) and have ea
 | jobs.jsonl | `jobnumber`, `clientname`, `title`, `status`, `startat`, `completedat` |
 | invoices.jsonl | `invoicenumber`, `clientname`, `subject`, `status`, `total`, `issueddate` |
 | payments.jsonl | one per invoice with `paid` > 0: `paymentid` = `"invoice-<invoiceNumber>"`, `invoicenumber`, `clientname`, `amount` (= paid), `date` (= invoice updatedAt). ALSO one per invoice with status `paid` but `paid` = 0 (deposits taken on the quote, change orders): `amount` = total, `date` = issueddate |
+| quote_lines.jsonl | one per quote that still shows a single "Jobber quote #n" line (query below): `quotenumber`, `total` (amounts.total), `lines` = get_quote `lineItems` as returned (`name`, `description`, `quantity`, `unitPrice`, `totalPrice`, `optional`, `textOnly`, `sortOrder`). Needs Jobber's encoded quote id: map quoteNumber -> id from search_quotes pages |
 
 Notes: clients whose name contains `CCL#` are subcontractors (the importer files them as subs; their quotes are kept as
 history only). Change orders, designs and warranty quotes are recognised from the title by the importer. Payment dates
 are approximate (Jobber's API has no payment list here); the note on each says "Imported from Jobber".
+
+Which quotes need line items (each is filled once; app edits afterwards are never overwritten):
+`select regexp_replace(q.jobber_id, '^.*quote:', '') from quotes q join projects p on p.id = q.project_id join companies c on c.id = p.company_id
+ where c.slug = '<slug>' and p.imported and exists (select 1 from quote_lines l where l.quote_id = q.id and l.description like 'Jobber quote #%')`
+(plus the same on change_orders / change_order_lines). On a weekly run that is only the new quotes. Capital's line items come
+from Tim's PC export once it writes `app_export\capital\quote_lines.jsonl`.
 
 ## Load
 
