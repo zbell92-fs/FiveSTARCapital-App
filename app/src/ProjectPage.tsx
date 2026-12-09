@@ -103,6 +103,16 @@ export function StageBar({ s, project, wide }: { s: S; project: ProjectView; wid
 function LineRow({ s, l, showPrice, muted }: { s: S; l: ScopeLine; showPrice: boolean; muted?: boolean }) {
   const theme = useTheme();
   const notChosen = l.isOption && !l.optionSelected;
+  // Jobber's price book uses $0 "… Title" items as category headers (e.g. "03-000 Irrigation Title"): show them as headings.
+  const [first, ...rest] = l.description.split("\n");
+  if (linePrice(l) === 0 && /\sTitle\s*$/i.test(first)) {
+    return (
+      <View style={{ paddingTop: 14, paddingBottom: 4, borderTopWidth: 1, borderTopColor: theme.border, opacity: muted ? 0.55 : 1 }}>
+        <Text style={[s.body1, { fontWeight: "700" }]}>{first.replace(/\s+Title\s*$/i, "")}</Text>
+        {rest.length > 0 && <Text style={s.tdMuted}>{rest.join("\n")}</Text>}
+      </View>
+    );
+  }
   return (
     <View style={{ flexDirection: "row", alignItems: "flex-start", paddingVertical: 7, borderTopWidth: 1, borderTopColor: theme.border, opacity: muted || notChosen ? 0.55 : 1 }}>
       <View style={{ flex: 1, paddingRight: 10 }}>
@@ -170,14 +180,14 @@ export function ScopeOfWork({ s, project, subs, showPrice }: { s: S; project: Pr
         return (
           <View key={c.id} style={[s.card, !isSigned && { opacity: 0.85 }]}>
             <View style={s.titleRow}>
-              <Text style={s.cardTitle}>Change order {c.number}: {c.title}</Text>
-              <Text style={[s.badge, { marginTop: 0 }, isSigned ? s.good : s.notice]}>{c.internal ? "Internal" : CO_STATUS_LABEL[c.status]}</Text>
+              <Text style={[s.cardTitle, { flex: 1, paddingRight: 8 }]}>Change order {c.number}: {c.title}</Text>
+              <Text style={[s.badge, { marginTop: 0, flexShrink: 0 }, isSigned ? s.good : s.notice]}>{c.internal ? "Internal" : CO_STATUS_LABEL[c.status]}</Text>
             </View>
             {!isSigned && !c.internal && <Text style={s.tdMuted}>Not in the total until the client signs.</Text>}
             {c.lines.map((l, i) => (
               <View key={l.id || i}>
                 <LineRow s={s} l={l} showPrice={showPrice && !c.internal} muted={!isSigned} />
-                <Text style={[s.tdMuted, { marginTop: -4, marginBottom: 4 }]}>{subName(l.subId)}</Text>
+                {l.subId && <Text style={[s.tdMuted, { marginTop: -4, marginBottom: 4 }]}>{subName(l.subId)}</Text>}
               </View>
             ))}
           </View>
