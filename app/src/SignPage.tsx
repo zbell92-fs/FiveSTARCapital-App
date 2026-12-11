@@ -19,6 +19,8 @@ const T = {
     subTerms: (sub: string, c: string) => `By signing, ${sub} agrees to perform the scope above for the total shown, on the payment schedule above, in a workmanlike manner and in line with ${c}'s subcontractor terms, including holding a valid license and insurance.`,
     doneTerms: (c: string) => `By signing, I confirm the statements above about my project with ${c}.`,
     coTerms: (c: string) => `By signing, I approve this change to my contract with ${c}. The total above is added to (or credited against) my contract and is due as agreed.`,
+    subCo: (n: any) => `Change order ${n} · your part`, subCoNote: "Only your work on this change order is shown, at your price.",
+    subCoTerms: (sub: string, c: string) => `By signing, ${sub} agrees to this change to its subcontract with ${c}: the work above is added to (or taken off) its scope for the amount shown, under the same terms as its subcontract.`,
     typeName: "Type your full name", esign: "I agree to sign electronically, and my typed name is my signature.",
     signing: "Signing…", records: "Signed records include the date, time, name and device for verification.", englishRules: "",
     dateLocale: "en-US",
@@ -33,6 +35,8 @@ const T = {
     subTerms: (sub: string, c: string) => `Al firmar, ${sub} se compromete a realizar el trabajo descrito arriba por el total indicado, según el calendario de pagos de arriba, con buena calidad de trabajo y de acuerdo con los términos para subcontratistas de ${c}, incluyendo mantener una licencia y seguro vigentes.`,
     doneTerms: (c: string) => `Al firmar, confirmo lo indicado arriba sobre mi proyecto con ${c}.`,
     coTerms: (c: string) => `Al firmar, apruebo este cambio a mi contrato con ${c}. El total de arriba se suma a (o se acredita contra) mi contrato y se paga según lo acordado.`,
+    subCo: (n: any) => `Orden de cambio ${n} · su parte`, subCoNote: "Solo se muestra su trabajo en esta orden de cambio, a su precio.",
+    subCoTerms: (sub: string, c: string) => `Al firmar, ${sub} acepta este cambio a su subcontrato con ${c}: el trabajo de arriba se suma a (o se quita de) su alcance por el monto indicado, bajo los mismos términos de su subcontrato.`,
     typeName: "Escriba su nombre completo", esign: "Acepto firmar electrónicamente, y mi nombre escrito es mi firma.",
     signing: "Firmando…", records: "Los registros firmados incluyen la fecha, la hora, el nombre y el dispositivo para verificación.",
     englishRules: "Las descripciones del trabajo están en inglés. Si hay alguna diferencia, la versión en inglés es la que vale.",
@@ -56,7 +60,14 @@ export function SignPage({ token }: { token: string }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [done, setDone] = useState(false);
 
-  useEffect(() => { getSignRequest(token).then(setDoc).catch((e) => setDoc({ error: e.message })); }, [token]);
+  useEffect(() => {
+    getSignRequest(token).then((d) => {
+      setDoc(d);
+      // A sub's saved language wins unless the link says ?lang=
+      const asked = Platform.OS === "web" && new URLSearchParams(window.location.search).get("lang");
+      if (!asked && (d?.language === "es" || d?.language === "en")) setLang(d.language);
+    }).catch((e) => setDoc({ error: e.message }));
+  }, [token]);
   const theme = useMemo(() => makeTheme(doc?.company_slug === "capital" ? "capital" : "fivestar", false), [doc?.company_slug]);
   const s = useMemo(() => makeStyles(theme), [theme]);
 
@@ -66,6 +77,8 @@ export function SignPage({ token }: { token: string }) {
   const isSub = doc.type === "sub_contract";
   const isDone = doc.type === "completion";
   const isQuote = doc.type === "quote";
+  const isSubCo = doc.type === "co_signoff";
+  const atCost = isSub || isSubCo;
   const day = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString(L.dateLocale, { month: "long", day: "numeric", year: "numeric" });
   const signed = done || !!doc.signed_at;
   const sign = async () => {
@@ -92,11 +105,11 @@ export function SignPage({ token }: { token: string }) {
             </Pressable>
           ))}
         </View>
-        <Text style={s.eyebrow}>{isQuote ? (lang === "es" ? "Contrato" : "Contract") : isSub ? L.subAgreement : isDone ? L.walkthrough : L.changeOrder(doc.number)}</Text>
+        <Text style={s.eyebrow}>{isQuote ? (lang === "es" ? "Contrato" : "Contract") : isSub ? L.subAgreement : isSubCo ? L.subCo(doc.number) : isDone ? L.walkthrough : L.changeOrder(doc.number)}</Text>
         <Text style={s.title}>{isSub ? doc.subcontractor : doc.title}</Text>
         {isQuote && lang === "es" && <Text style={[s.badge, s.notice]}>El contrato está en inglés. Pida a su vendedor una copia en español antes de firmar si la venta fue en español.</Text>}
         {isQuote && doc.contract && <ContractView s={s} doc={doc.contract} />}
-        <Text style={s.muted}>{doc.client} · {doc.project}{doc.address ? ` · ${doc.address}` : ""}</Text>
+        <Text style={s.muted}>{isSubCo ? `${doc.subcontractor} · ` : doc.client ? `${doc.client} · ` : ""}{doc.project}{doc.address ? ` · ${doc.address}` : ""}</Text>
         {!isSub && doc.reason ? <Text style={[s.body1, { marginTop: 8 }]}>{doc.reason}</Text> : null}
 
         {isDone && (
@@ -119,12 +132,13 @@ export function SignPage({ token }: { token: string }) {
           </>
         )}
         {!isDone && !isQuote && <Text style={s.h2}>{isSub ? L.scope : L.changes}</Text>}
+        {isSubCo && <Text style={s.muted}>{L.subCoNote}</Text>}
         {!isDone && !isQuote && <View style={s.card}>
           {(doc.lines ?? []).map((l: any, i: number) => (
             <View key={i} style={[s.titleRow, { paddingVertical: 8 }]}>
               <View style={{ flex: 1 }}>
                 <Text style={s.body1}>{l.description}</Text>
-                <Text style={s.muted}>{Number(l.quantity) < 0 ? L.credit : ""}{Math.abs(Number(l.quantity))} {l.unit} × {formatUSD(isSub ? l.unit_cost : l.unit_price)}</Text>
+                <Text style={s.muted}>{Number(l.quantity) < 0 ? L.credit : ""}{Math.abs(Number(l.quantity))} {l.unit} × {formatUSD(atCost ? l.unit_cost : l.unit_price)}</Text>
               </View>
               <Text style={s.money}>{formatUSD(Number(l.total))}</Text>
             </View>
@@ -132,7 +146,7 @@ export function SignPage({ token }: { token: string }) {
           <View style={s.divider} />
           <View style={s.titleRow}><Text style={s.cardTitle}>{L.total}</Text><Text style={s.money}>{formatUSD(Number(doc.total))}</Text></View>
           {L.englishRules ? <Text style={[s.muted, { marginTop: 8 }]}>{L.englishRules}</Text> : null}
-          {!isSub && <ChangeOrderNotices s={s} doc={doc} />}
+          {!atCost && <ChangeOrderNotices s={s} doc={doc} />}
         </View>}
 
         {isSub && (
@@ -160,6 +174,7 @@ export function SignPage({ token }: { token: string }) {
                 ? `By typing my name below I sign this home improvement contract with ${doc.company}, including the notices above. I understand I may cancel within ${doc.contract?.cancel_days ?? 3} business days as explained in the Notice of Cancellation, and that I can print or save a complete copy of this contract now.`
                 : isSub
                 ? L.subTerms(doc.subcontractor, doc.company)
+                : isSubCo ? L.subCoTerms(doc.subcontractor, doc.company)
                 : isDone ? L.doneTerms(doc.company)
                 : L.coTerms(doc.company)}
             </Text>

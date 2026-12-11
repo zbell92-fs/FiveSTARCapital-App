@@ -19,7 +19,7 @@ import {
   type PricedLine,
 } from "@fsc/core";
 import { COMPANIES, type CompanySlug, type PriceBookItem } from "./src/sampleData";
-import { addTask, CO_STATUS_LABEL, createSignLink, startViewAs, stopViewAs, loadMe, loadPeople, loadPriceBook, loadProjects, loadSubcontractors, loadTasks, markChangeOrderReviewed,
+import { addTask, CO_STATUS_LABEL, createCoSignoffLink, createSignLink, startViewAs, stopViewAs, loadMe, loadPeople, loadPriceBook, loadProjects, loadSubcontractors, loadTasks, markChangeOrderReviewed,
   samplePriceBook, sampleProjects, saveChangeOrder, setTaskDone, type Me, type Person, type ProjectView, type SubOption, type TaskView } from "./src/data";
 import { Home } from "./src/Home";
 import { NewProject } from "./src/NewProject";
@@ -505,6 +505,12 @@ function ProjectDetail({ project, s, wide, canEdit, subs, onBack, onNewCO, onQuo
             {!co.internal && (co.status === "approved" || co.status === "sent") && (
               <SignLink s={s} canEdit={canEdit} label="Get client's signing link" make={() => createSignLink("change_order", co.id)} />
             )}
+            {co.status !== "void" && co.subSignoffs.map((x) => (
+              <View key={x.subId} style={{ marginTop: 8 }}>
+                <Text style={[s.badge, x.signed ? s.good : s.notice]}>{x.name}: {x.signed ? "signed off" : "hasn't signed off (their payment waits)"}</Text>
+                {!x.signed && <SignLink s={s} canEdit={canEdit} label={`Get ${x.name}'s sign-off link`} make={() => createCoSignoffLink(co.id, x.subId)} />}
+              </View>
+            ))}
             </View>
           ))}
           {!wide && <Pressable style={s.button} onPress={onNewCO}><Text style={s.buttonText}>+ New change order</Text></Pressable>}

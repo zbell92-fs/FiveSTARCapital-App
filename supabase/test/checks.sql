@@ -1468,3 +1468,63 @@ do $$ declare b uuid := gen_random_uuid(); b2 uuid := gen_random_uuid(); b3 uuid
 end $$;
 rollback;
 \echo 'JOBBER LINE ITEM CHECKS PASSED'
+
+-- Sub sign-off on change orders: rows follow the lines, the sub signs at cost, payment waits for it.
+begin;
+do $$ begin
+  assert (select status from change_order_sub_signoffs where change_order_id = 'eeeeeeee-0000-0000-0000-000000000003'
+          and subcontractor_id = '33333333-0000-0000-0000-000000000005') = 'sent', 'sign-off row made from the CO lines';
+  assert exists (select 1 from unsigned_co_signoffs('77777777-0000-0000-0000-000000000001', '33333333-0000-0000-0000-000000000005') u where u.number = 3), 'CO 3 waits on the sub';
+end $$;
+-- West Coast is signed on the job; an approved payment is still held by the unsigned CO.
+do $$ begin
+  insert into payouts (company_id, project_id, kind, payee_sub_id, amount, status)
+  values ('11111111-0000-0000-0000-000000000001', '77777777-0000-0000-0000-000000000001', 'sub_payment', '33333333-0000-0000-0000-000000000005', 60000, 'approved');
+  raise exception 'paid with an unsigned CO';
+exception when raise_exception then if sqlerrm not like 'The sub hasn''t signed off on CO 3%' then raise; end if;
+end $$;
+insert into payouts (id, company_id, project_id, kind, payee_sub_id, amount, status)
+values ('ffffffff-0000-0000-0000-0000000000c5', '11111111-0000-0000-0000-000000000001', '77777777-0000-0000-0000-000000000001', 'sub_payment', '33333333-0000-0000-0000-000000000005', 60000, 'awaiting_office');
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000006'; -- Zachary, the job's PM
+create temp table co_tok as select create_co_signoff_request('eeeeeeee-0000-0000-0000-000000000003', '33333333-0000-0000-0000-000000000005') as token;
+grant all on co_tok to anon;
+do $$ begin
+  assert create_co_signoff_request('eeeeeeee-0000-0000-0000-000000000003', '33333333-0000-0000-0000-000000000005') = (select token from co_tok), 'open link reused';
+  assert (select ok from payout_checklist('ffffffff-0000-0000-0000-0000000000c5') where check_name = 'Change orders signed by the sub') = false, 'checklist shows the CO';
+  begin perform create_co_signoff_request('eeeeeeee-0000-0000-0000-000000000003', '33333333-0000-0000-0000-000000000001'); assert false, 'link for a sub with no work';
+  exception when raise_exception then if sqlerrm not like 'Nothing for this sub%' then raise; end if; end;
+end $$;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000010'; -- Paul, a designer: can't make the link
+do $$ begin
+  begin perform create_co_signoff_request('eeeeeeee-0000-0000-0000-000000000003', '33333333-0000-0000-0000-000000000005'); assert false, 'designer made a link';
+  exception when raise_exception then if sqlerrm not like 'You can''t send%' then raise; end if; end;
+end $$;
+reset role;
+set role anon;
+do $$ declare v jsonb; begin
+  v := get_sign_request((select token from co_tok));
+  assert v->>'type' = 'co_signoff' and (v->>'number')::int = 3, 'sign-off page: ' || v::text;
+  assert (v->>'total')::bigint = 60000, 'sub sees cost 40 x $15';
+  assert v::text not like '%unit_price%' and v::text not like '%Jane%', 'no client price or client name';
+  perform sign_document((select token from co_tok), 'Wes Coast', true, 'test');
+end $$;
+reset role;
+do $$ begin
+  assert (select status from change_order_sub_signoffs where change_order_id = 'eeeeeeee-0000-0000-0000-000000000003'
+          and subcontractor_id = '33333333-0000-0000-0000-000000000005') = 'signed', 'signed off';
+  assert exists (select 1 from signatures where document_type = 'co_signoff' and signer_name = 'Wes Coast'), 'audit row';
+  update subcontractors set license_expires = null, insurance_gl_expires = null, insurance_wc_expires = current_date + 30 where id = '33333333-0000-0000-0000-000000000005';
+  update payouts set status = 'approved' where id = 'ffffffff-0000-0000-0000-0000000000c5';
+  -- changing that sub's lines needs a new sign-off; moving all of them to another sub drops the row
+  update change_order_lines set quantity = 41 where change_order_id = 'eeeeeeee-0000-0000-0000-000000000003';
+  assert (select status from change_order_sub_signoffs where change_order_id = 'eeeeeeee-0000-0000-0000-000000000003'
+          and subcontractor_id = '33333333-0000-0000-0000-000000000005') = 'sent', 'edited lines reset the sign-off';
+  update change_order_lines set subcontractor_id = '33333333-0000-0000-0000-000000000004' where change_order_id = 'eeeeeeee-0000-0000-0000-000000000003';
+  assert not exists (select 1 from change_order_sub_signoffs where change_order_id = 'eeeeeeee-0000-0000-0000-000000000003'
+          and subcontractor_id = '33333333-0000-0000-0000-000000000005'), 'no lines, no sign-off';
+  assert exists (select 1 from change_order_sub_signoffs where change_order_id = 'eeeeeeee-0000-0000-0000-000000000003'
+          and subcontractor_id = '33333333-0000-0000-0000-000000000004'), 'new sub gets one';
+end $$;
+rollback;
+\echo 'SUB CO SIGN-OFF CHECKS PASSED'

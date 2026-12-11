@@ -28,6 +28,8 @@ export interface ChangeOrderView {
   status: CoStatus;
   internal: boolean;
   flagged: boolean;
+  /** Each sub with work on this change order and whether they signed off on it (no sign-off = their payment is held). */
+  subSignoffs: { subId: string; name: string; signed: boolean }[];
 }
 
 export const CO_STATUS_LABEL: Record<CoStatus, string> = {
@@ -101,7 +103,7 @@ export function sampleProjects(): ProjectView[] {
         paid: 0,
       })),
       changeOrders: p.changeOrders.map((c, i) => ({ id: `${p.id}-co${i}`, number: i + 1, reviewed: true, title: c.title, price: totals(c.lines).price, cost: totals(c.lines).cost, signed: c.signed,
-        status: (c.signed ? "client_signed" : "draft") as CoStatus, internal: false, flagged: false })),
+        status: (c.signed ? "client_signed" : "draft") as CoStatus, internal: false, flagged: false, subSignoffs: [] })),
       scope: {
         quoteStatus: "countersigned", sold: true,
         lines: p.lines.map((l) => ({ ...l, subId: p.assignments[l.id] })),
@@ -155,7 +157,7 @@ export async function loadProjects(): Promise<ProjectView[]> {
       quotes(id, kind, status, created_at, quote_sections(id, name), quote_lines(*)),
       design_contracts(status, concept_meeting_at, final_at, designer:profiles!design_contracts_designer_id_fkey(full_name)),
       client_payments(amount),
-      change_orders(id, title, number, type, status, owner_flagged, owner_reviewed_at, change_order_lines(id, description, quantity, unit, unit_cost, unit_price, subcontractor_id)),
+      change_orders(id, title, number, type, status, owner_flagged, owner_reviewed_at, change_order_lines(id, description, quantity, unit, unit_cost, unit_price, subcontractor_id), change_order_sub_signoffs(subcontractor_id, status, signed_at, subcontractor:subcontractors(company_name))),
       sub_contracts(id, status, subcontractor:subcontractors(id, company_name),
         sub_contract_lines(id, description, quantity, unit, unit_cost),
         sub_milestones(name, amount))`)
@@ -225,6 +227,7 @@ export async function loadProjects(): Promise<ProjectView[]> {
         status: co.status as CoStatus,
         internal: co.type === "internal",
         flagged: !!co.owner_flagged,
+        subSignoffs: (co.change_order_sub_signoffs ?? []).map((x: Row) => ({ subId: x.subcontractor_id, name: x.subcontractor?.company_name ?? "Sub", signed: x.status === "signed" })),
       })),
     };
   });
@@ -488,6 +491,12 @@ export async function markQuoteSold(quoteId: string) {
 // ------------------------------------------------------------------ signing links
 
 export const signUrl = (token: string) => `https://fivestarcapital.vercel.app/sign/${token}`;
+
+export async function createCoSignoffLink(coId: string, subId: string): Promise<string> {
+  const { data, error } = await supabase.rpc("create_co_signoff_request", { p_co: coId, p_sub: subId });
+  if (error) throw new Error(error.message);
+  return signUrl(data as string);
+}
 
 export async function createSignLink(type: "sub_contract" | "change_order" | "completion" | "quote", id: string): Promise<string> {
   const { data, error } = await supabase.rpc("create_sign_request", { p_type: type, p_id: id });
