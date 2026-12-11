@@ -1721,3 +1721,33 @@ end $$;
 reset role;
 rollback;
 \echo 'JOBBER CHANGE ORDER MERGE CHECKS PASSED'
+
+-- Change orders, round 2: placeholder job, job-only parent in the same batch, once a CO always a CO, explicit parent. Rolls back.
+begin;
+do $$ declare b uuid := gen_random_uuid(); b2 uuid := gen_random_uuid(); co uuid := '11111111-0000-0000-0000-000000000001'; r jsonb; v_cl uuid; stray uuid; parent uuid; q uuid; begin
+  perform set_config('request.jwt.claim.sub', 'aaaaaaaa-1111-1111-1111-111111111111', true);
+  insert into import_rows (batch, company_id, kind, row) values
+    (b, co, 'quotes', '{"quote":"9701","clientname":"Placeholder Test","title":"Placeholder Test C/O1","status":"Converted","total$":"1200.00","createdat":"2026-07-28T00:00:00"}'),
+    (b, co, 'quotes', '{"quote":"9702","clientname":"JobOnly Test","title":"JobOnly Test - C/O1","status":"Converted","total$":"2265.00","createdat":"2026-08-19T00:00:00"}'),
+    (b, co, 'jobs', '{"job":"9711","clientname":"JobOnly Test","title":"JobOnly Test - Backyard","total$":"15715.00","createdat":"2026-05-29T00:00:00"}');
+  r := import_jobber(b);
+  assert (r->>'errors')::int = 0, 'import: ' || r::text || (select string_agg(message, '; ') from import_rows where batch = b and status = 'error');
+  assert (select p.name from change_orders c join projects p on p.id = c.project_id where c.jobber_id = 'quote:9701') = 'Placeholder Test - job from before Jobber', 'placeholder job';
+  assert (select p.jobber_id from change_orders c join projects p on p.id = c.project_id where c.jobber_id = 'quote:9702') = 'job:9711', 'CO on the job made straight in Jobber';
+  -- explicit parent: an add-on project whose title doesn't say CO
+  select id, client_id into parent, v_cl from projects where jobber_id = 'job:9711';
+  insert into projects (company_id, client_id, name, status, created_at, imported, jobber_id)
+  values (co, v_cl, 'Actual Plants minus Contract Plants', 'sold', '2026-09-01', true, 'quote:9703') returning id into stray;
+  insert into quotes (project_id, kind, status, created_at, jobber_id) values (stray, 'install', 'countersigned', '2026-09-01', 'quote:9703') returning id into q;
+  insert into quote_lines (quote_id, description, quantity, unit, unit_cost, unit_price, sort) values (q, 'Plants', 1, 'ls', 0, 150000, 0);
+  q := merge_co_project(stray, parent);
+  assert (select project_id from change_orders where id = q) = parent, 'explicit parent';
+  insert into import_rows (batch, company_id, kind, row) values
+    (b2, co, 'quotes', '{"quote":"9703","clientname":"JobOnly Test","title":"Actual Plants minus Contract Plants","status":"Converted","total$":"1500.00","createdat":"2026-09-01T00:00:00"}');
+  r := import_jobber(b2);
+  assert not exists (select 1 from projects where jobber_id = 'quote:9703'), 'once a change order, always a change order';
+  begin perform merge_co_project(parent, parent); assert false, 'merged into itself';
+  exception when raise_exception then if sqlerrm not like 'Pick a job%' then raise; end if; end;
+end $$;
+rollback;
+\echo 'JOBBER CHANGE ORDER PARENT CHECKS PASSED'

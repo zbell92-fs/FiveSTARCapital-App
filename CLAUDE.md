@@ -211,7 +211,11 @@ Planning docs (source of truth for business rules):
   "CO2", "C.O.", "c/o's") and jobber_co_parent(company, client, when, exclude, total) (latest install job on or before it, not
   design, not smaller than the CO) drive import_jobber; a CO job's invoices land on the CO's project. merge_co_project(project)
   turned 19 imported stray CO projects into change orders on their jobs (lines, status, Jobber key, invoices, payments, notes
-  moved; COs renumbered by date). Left alone: "Scott Fitzgerald C/O1", "Wagner, Linda - C/O1" (no earlier job for that client).
+  moved; COs renumbered by date).
+- 20261207003500: a change order always lives on a job: no job in Jobber (sold before Jobber) -> placeholder "<client> - job from
+  before Jobber" (jobber_placeholder_job). Once a Jobber quote is a CO it stays one on later syncs whatever its title; CO quotes
+  import after jobs (job-only parents exist first); merge_co_project(project, parent) takes an explicit parent. Linda Wagner's
+  job #15 became its own project, Scott Fitzgerald got a placeholder job, "Actual Plants minus Contract Plants" is the Dawsons' CO.
 - SB 517 (Dec 11): Tim chose to keep the subcontractor notice / disclaimer per CSLB guidelines until the wording is verified.
 
 ## Live database
