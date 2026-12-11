@@ -1528,3 +1528,67 @@ do $$ begin
 end $$;
 rollback;
 \echo 'SUB CO SIGN-OFF CHECKS PASSED'
+
+-- Sub portal: one link per sub per company; address + PM, never the client; scope at cost; holds in plain words.
+begin;
+insert into punch_items (id, project_id, description, subcontractor_id) values
+  ('abababab-0000-0000-0000-000000000001', '77777777-0000-0000-0000-000000000001', 'Reset two pavers by the gate', '33333333-0000-0000-0000-000000000005'),
+  ('abababab-0000-0000-0000-000000000002', '77777777-0000-0000-0000-000000000001', 'Sod seam', '33333333-0000-0000-0000-000000000001');
+insert into payouts (company_id, project_id, kind, payee_sub_id, sub_milestone_id, amount, status)
+values ('11111111-0000-0000-0000-000000000001', '77777777-0000-0000-0000-000000000001', 'sub_payment', '33333333-0000-0000-0000-000000000005', 'dddddddd-0000-0000-0000-000000000001', 840000, 'awaiting_pm');
+update properties set access_notes = 'Side gate code 1234' where id = '66666666-0000-0000-0000-000000000001';
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000010'; -- Paul, designer: no
+do $$ begin
+  begin perform create_sub_portal_link('33333333-0000-0000-0000-000000000005', '11111111-0000-0000-0000-000000000001'); assert false, 'designer shared a sub page';
+  exception when raise_exception then if sqlerrm not like 'You can''t share%' then raise; end if; end;
+end $$;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000006'; -- Zachary, PM on a job West Coast is on
+create temp table sp_tok as select create_sub_portal_link('33333333-0000-0000-0000-000000000005', '11111111-0000-0000-0000-000000000001') as token;
+grant all on sp_tok to anon;
+do $$ begin
+  assert create_sub_portal_link('33333333-0000-0000-0000-000000000005', '11111111-0000-0000-0000-000000000001') = (select token from sp_tok), 'link reused';
+end $$;
+reset role;
+set role anon;
+do $$ declare v jsonb; j jsonb; tok uuid := (select token from sp_tok); begin
+  v := get_sub_portal(tok);
+  assert v->>'sub' = 'West Coast Pavingstone', 'sub page: ' || left(v::text, 300);
+  assert jsonb_array_length(v->'compliance') = 5, 'compliance list';
+  select x into j from jsonb_array_elements(v->'jobs') x where x->>'street' = '123 Sample St';
+  assert j is not null, 'job by address';
+  assert j->>'access_notes' = 'Side gate code 1234' and j->>'pm' is not null, 'access notes and PM';
+  assert (j#>>'{contract,total}')::bigint = 840000, 'scope at cost: ' || (j->'contract')::text;
+  assert v::text not like '%unit_price%' and v::text not like '%Jane%' and v::text not like '%sample@example.com%', 'no client price, name or email';
+  assert exists (select 1 from jsonb_array_elements(j->'change_orders') c where (c->>'number')::int = 3 and c->>'sign_token' is not null and not (c->>'signed')::boolean), 'CO 3 to sign, with a link';
+  assert jsonb_array_length(j->'punch') = 1, 'only their punch items';
+  assert exists (select 1 from jsonb_array_elements(v->'payments') p, jsonb_array_elements_text(p->'holds') h where h like '%change order 3%'), 'hold reason in plain words: ' || (v->'payments')::text;
+  perform sub_portal_action(tok, 'punch_done', 'abababab-0000-0000-0000-000000000001');
+  begin perform sub_portal_action(tok, 'punch_done', 'abababab-0000-0000-0000-000000000002'); assert false, 'closed another sub''s item';
+  exception when raise_exception then if sqlerrm not like 'That item isn''t open%' then raise; end if; end;
+  perform sub_portal_action(tok, 'message', '77777777-0000-0000-0000-000000000001', 'Pavers arrive Tuesday');
+  perform sub_portal_action(tok, 'papers', null, 'New GL certificate');
+  perform sub_portal_action(tok, 'language', null, 'es');
+  -- the CO sign link from the page works and shows cost
+  assert (get_sign_request((select (c->>'sign_token')::uuid from jsonb_array_elements(j->'change_orders') c where (c->>'number')::int = 3))->>'type') = 'co_signoff', 'sign link type';
+end $$;
+reset role;
+do $$ begin
+  assert (select sub_done_at from punch_items where id = 'abababab-0000-0000-0000-000000000001') is not null, 'sub marked it done';
+  assert (select done_at from punch_items where id = 'abababab-0000-0000-0000-000000000001') is null, 'PM still confirms';
+  assert exists (select 1 from tasks where assignee_id = '22222222-0000-0000-0000-000000000006' and source = 'sub_portal' and title like '%Reset two pavers%'), 'PM told to check';
+  assert exists (select 1 from tasks where assignee_id = '22222222-0000-0000-0000-000000000006' and title like 'Message from West Coast%Pavers arrive%'), 'message to the PM';
+  assert exists (select 1 from tasks where source = 'sub_portal' and title like '%new compliance papers%'), 'papers to the office';
+  assert (select language from subcontractors where id = '33333333-0000-0000-0000-000000000005') = 'es', 'language saved';
+end $$;
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000006';
+select revoke_sub_portal_links('33333333-0000-0000-0000-000000000005', '11111111-0000-0000-0000-000000000001');
+reset role;
+set role anon;
+do $$ begin
+  assert (get_sub_portal((select token from sp_tok))->>'error') like '%not active%', 'revoked link refused';
+end $$;
+reset role;
+rollback;
+\echo 'SUB PORTAL CHECKS PASSED'

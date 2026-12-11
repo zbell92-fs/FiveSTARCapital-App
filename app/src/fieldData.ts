@@ -7,7 +7,7 @@ const must = <T,>(r: { data: T; error: any }): T => { if (r.error) throw new Err
 export interface ScheduleItem { id?: string; name: string; trade?: string; subId?: string; start: string; end: string; doneAt?: string; subConfirmedAt?: string }
 export interface DailyLog { id: string; date: string; workDone: string; issues?: string; author?: string }
 export interface Issue { id: string; description: string; status: string; createdAt: string }
-export interface PunchItem { id: string; description: string; subId?: string; byClient: boolean; doneAt?: string }
+export interface PunchItem { id: string; description: string; subId?: string; byClient: boolean; doneAt?: string; subDoneAt?: string }
 export interface Inspection { id: string; name: string; scheduledFor?: string; result?: string }
 export interface Permit { id: string; kind: string; handledBy: string; status: string; feeAmount?: number; feeBilled: boolean; inspections: Inspection[] }
 export interface Warranty { id: string; description: string; category: string; status: string; subId?: string; createdAt: string }
@@ -38,7 +38,7 @@ export async function loadField(projectId: string): Promise<FieldData> {
       start: r.start_date, end: r.end_date, doneAt: r.done_at ?? undefined, subConfirmedAt: r.sub_confirmed_at ?? undefined })),
     logs: (must(logs) as Row[]).map((r) => ({ id: r.id, date: r.log_date, workDone: r.work_done, issues: r.issues ?? undefined, author: r.author?.full_name })),
     issues: (must(issues) as Row[]).map((r) => ({ id: r.id, description: r.description, status: r.status, createdAt: r.created_at })),
-    punch: (must(punch) as Row[]).map((r) => ({ id: r.id, description: r.description, subId: r.subcontractor_id ?? undefined, byClient: r.added_by_client, doneAt: r.done_at ?? undefined })),
+    punch: (must(punch) as Row[]).map((r) => ({ id: r.id, description: r.description, subId: r.subcontractor_id ?? undefined, byClient: r.added_by_client, doneAt: r.done_at ?? undefined, subDoneAt: r.sub_done_at ?? undefined })),
     permits: (must(permits) as Row[]).map((r) => ({ id: r.id, kind: r.kind, handledBy: r.handled_by, status: r.status,
       feeAmount: r.fee_amount ?? undefined, feeBilled: r.fee_billed,
       inspections: (r.inspections ?? []).map((i: Row) => ({ id: i.id, name: i.name, scheduledFor: i.scheduled_for ?? undefined, result: i.result ?? undefined })) })),

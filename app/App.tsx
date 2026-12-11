@@ -26,6 +26,7 @@ import { NewProject } from "./src/NewProject";
 import { QuoteBuilder } from "./src/QuoteBuilder";
 import { SignPage } from "./src/SignPage";
 import { PortalPage, PortalShare } from "./src/Portal";
+import { AccessNotes, SubPortalPage, SubPortalShare } from "./src/SubPortal";
 import { ProjectField, type FieldTab } from "./src/ProjectField";
 import { DesignTab, PayoutsPage, ProjectMoneyTab } from "./src/Money";
 import { PriceBookPage, SubsPage, TeamPage } from "./src/Admin";
@@ -66,6 +67,7 @@ async function writePrefs(p: { company: CompanySlug; dark: boolean }) {
 const path = Platform.OS === "web" && typeof window !== "undefined" ? window.location.pathname : "";
 const signToken = path.match(/^\/sign\/([0-9a-f-]{36})$/i)?.[1];
 const portalToken = path.match(/^\/portal\/([0-9a-f-]{36})$/i)?.[1];
+const subToken = path.match(/^\/sub\/([0-9a-f-]{36})$/i)?.[1];
 const requestCompany = path.match(/^\/request\/(fivestar|capital)\/?$/i)?.[1]?.toLowerCase();
 
 export default function Root() {
@@ -73,6 +75,7 @@ export default function Root() {
   useFonts({ Fraunces_600SemiBold, SpaceGrotesk_600SemiBold, SpaceGrotesk_700Bold });
   if (signToken) return <SignPage token={signToken} />;
   if (portalToken) return <PortalPage token={portalToken} />;
+  if (subToken) return <SubPortalPage token={subToken} />;
   if (requestCompany) return <RequestPage company={requestCompany} />;
   return <App />;
 }
@@ -484,8 +487,10 @@ function ProjectDetail({ project, s, wide, canEdit, subs, onBack, onNewCO, onQuo
               <Text style={s.muted}>Paid at {sc.milestones.map((m) => `${m.name} ${whole(m.amount)}`).join(", ")}</Text>
               <Text style={[s.badge, sc.signed ? s.good : s.warn]}>{sc.signed ? "Signed" : "Not signed: payments on hold"}</Text>
               {!sc.signed && sc.contractId && <SignLink s={s} canEdit={canEdit} label="Get sub's signing link" make={() => createSignLink("sub_contract", sc.contractId!)} />}
+              {<SubPortalShare s={s} subId={sc.id} projectId={project.id} canEdit={canEdit} />}
             </View>
           ))}
+          {canEdit && <View style={wide && s.gridItem}><AccessNotes s={s} projectId={project.id} canEdit={canEdit} /></View>}
         </View>
       )}
       {activeTab === "cos" && (

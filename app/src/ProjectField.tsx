@@ -221,6 +221,7 @@ function Punch({ s, d, subs, subName, run, projectId, err }: { s: S; d: FieldDat
           <View style={{ flex: 1 }}>
             <Text style={[s.body1, !!p.doneAt && { textDecorationLine: "line-through", opacity: 0.6 }]}>{p.description}</Text>
             <Text style={s.muted}>{subName(p.subId)}{p.byClient ? " · added by client" : ""}</Text>
+            {p.subDoneAt && !p.doneAt && <Text style={[s.badge, s.info]}>Sub says it's done: check it, then tick it off</Text>}
           </View>
         </View>
       ))}
