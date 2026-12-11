@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { formatUSD } from "@fsc/core";
 import { supabase } from "./supabase";
+import { portalFiles } from "./Portal";
 import { makeTheme, ThemeContext, useTheme } from "./theme";
 import { makeStyles, type S } from "./styles";
 
@@ -28,7 +29,9 @@ const T = {
     comp: { ok: "Current", soon: "Expires soon", expired: "Expired", missing: "Not on file", unknown: "No date on file" } as Record<string, string>,
     compItems: { "CSLB license": "CSLB license", "General liability insurance": "General liability insurance", "Workers' comp": "Workers' comp", "City business license": "City business license", "W-9": "W-9" } as Record<string, string>,
     holdsPay: "Payments are held while this is expired or missing.",
-    newPapers: "I have new papers", papersSent: "Thanks. The office will update your dates.",
+    allCurrent: "All current ✓", sendPaper: "Send us a new paper", chooseFile: "Choose file and send", uploading: "Sending…",
+    uploaded: "Got it. The office will check it and update your dates.", fileHint: "PDF or a clear photo, up to 15 MB.",
+    docKinds: { insurance_wc: "Workers' comp", insurance_gl: "Liability insurance", license: "CSLB license", city_license: "City license", w9: "W-9", other: "Other" } as Record<string, string>,
     emailTo: (e: string) => `Email a copy to ${e}, or text a photo to your PM.`, emailPm: "Text a photo to your PM or the office.",
     active: "Active jobs", finished: "Finished jobs", none: "No jobs with us right now.",
     maps: "Directions", access: "Access", pm: "PM", start: "Starts", expected: "Expected done by",
@@ -49,7 +52,9 @@ const T = {
     comp: { ok: "Vigente", soon: "Vence pronto", expired: "Vencido", missing: "No lo tenemos", unknown: "Sin fecha" } as Record<string, string>,
     compItems: { "CSLB license": "Licencia CSLB", "General liability insurance": "Seguro de responsabilidad general", "Workers' comp": "Seguro de compensación (workers' comp)", "City business license": "Licencia de negocio de la ciudad", "W-9": "W-9" } as Record<string, string>,
     holdsPay: "Los pagos se detienen mientras esto esté vencido o falte.",
-    newPapers: "Tengo documentos nuevos", papersSent: "Gracias. La oficina actualizará sus fechas.",
+    allCurrent: "Todo vigente ✓", sendPaper: "Mándenos un documento nuevo", chooseFile: "Elegir archivo y enviar", uploading: "Enviando…",
+    uploaded: "Recibido. La oficina lo revisará y actualizará sus fechas.", fileHint: "PDF o una foto clara, hasta 15 MB.",
+    docKinds: { insurance_wc: "Workers' comp", insurance_gl: "Seguro de responsabilidad", license: "Licencia CSLB", city_license: "Licencia de la ciudad", w9: "W-9", other: "Otro" } as Record<string, string>,
     emailTo: (e: string) => `Mande una copia a ${e}, o mande una foto por texto a su PM.`, emailPm: "Mande una foto por texto a su PM o a la oficina.",
     active: "Trabajos activos", finished: "Trabajos terminados", none: "No tiene trabajos con nosotros ahora.",
     maps: "Cómo llegar", access: "Acceso", pm: "PM", start: "Empieza", expected: "Terminar para",
@@ -117,7 +122,7 @@ export function SubPortalPage({ token }: { token: string }) {
         <Text style={s.eyebrow}>{L.yourWork(p.company)}</Text>
         <Text style={s.title}>{p.sub}</Text>
 
-        {comp.length > 0 && <Compliance s={s} L={L} p={p} items={comp} day={day} onPapers={(note) => act("papers", null, note)} />}
+        <Compliance s={s} L={L} p={p} items={comp} day={day} token={token} onDone={load} />
 
         {toSign.length > 0 && (
           <View style={[s.card, { borderColor: theme.primary, marginTop: 12 }]}>
@@ -154,14 +159,35 @@ export function SubPortalPage({ token }: { token: string }) {
 
 type Tx = (typeof T)["en"];
 
-function Compliance({ s, L, p, items, day, onPapers }: { s: S; L: Tx; p: Row; items: Row[]; day: (d?: string | null) => string; onPapers: (note: string) => Promise<void> }) {
+const DOC_KINDS = ["insurance_wc", "insurance_gl", "license", "city_license", "w9", "other"] as const;
+
+function Compliance({ s, L, p, items, day, token, onDone }: { s: S; L: Tx; p: Row; items: Row[]; day: (d?: string | null) => string; token: string; onDone: () => Promise<void> }) {
   const theme = useTheme();
-  const [sent, setSent] = useState(false);
+  const [kind, setKind] = useState<string>("insurance_wc");
   const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
   const blocking = items.some((c) => c.blocking && ["expired", "missing"].includes(c.state));
+  const pickAndSend = () => {
+    if (Platform.OS !== "web") return;
+    const input = document.createElement("input");
+    input.type = "file"; input.accept = "application/pdf,image/*";
+    input.onchange = async () => {
+      const f = input.files?.[0];
+      if (!f) return;
+      setBusy(true); setNote(null);
+      try {
+        const form = new FormData();
+        form.append("token", token); form.append("kind", kind); form.append("file", f, f.name);
+        await portalFiles(form);
+        setNote(L.uploaded); await onDone();
+      } catch (e: any) { setNote(e?.message ?? String(e)); } finally { setBusy(false); }
+    };
+    input.click();
+  };
   return (
     <View style={[s.card, { marginTop: 12, borderColor: blocking ? theme.warn.fg : theme.border }]}>
       <Text style={s.cardTitle}>{L.papersTitle}</Text>
+      {items.length === 0 && <Text style={s.body1}>{L.allCurrent}</Text>}
       {items.map((c) => (
         <View key={c.item} style={[s.titleRow, { paddingVertical: 4 }]}>
           <Text style={[s.body1, { flex: 1 }]}>{L.compItems[c.item] ?? c.item}</Text>
@@ -169,12 +195,21 @@ function Compliance({ s, L, p, items, day, onPapers }: { s: S; L: Tx; p: Row; it
         </View>
       ))}
       {blocking && <Text style={[s.muted, { marginTop: 6 }]}>{L.holdsPay}</Text>}
-      <Text style={[s.muted, { marginTop: 6 }]}>{p.company_email ? L.emailTo(p.company_email) : L.emailPm}</Text>
-      {sent ? <Text style={[s.body1, { marginTop: 8 }]}>{L.papersSent}</Text> : (
-        <Pressable disabled={busy} style={[s.buttonGhost, busy && { opacity: 0.5 }]} onPress={async () => { setBusy(true); try { await onPapers(items.map((c) => c.item).join(", ")); setSent(true); } finally { setBusy(false); } }}>
-          <Text style={s.buttonGhostText}>{L.newPapers}</Text>
+      <Text style={[s.statLabel, { marginTop: 10 }]}>{L.sendPaper}</Text>
+      <View style={s.rowWrap}>
+        {DOC_KINDS.map((k) => (
+          <Pressable key={k} onPress={() => setKind(k)} style={[s.chip, { marginTop: 6 }, kind === k && s.chipOn]}>
+            <Text style={[s.chipText, kind === k && s.chipTextOn]}>{L.docKinds[k]}</Text>
+          </Pressable>
+        ))}
+      </View>
+      {Platform.OS === "web" ? (
+        <Pressable disabled={busy} style={[s.button, busy && { opacity: 0.5 }]} onPress={pickAndSend}>
+          <Text style={s.buttonText}>{busy ? L.uploading : L.chooseFile}</Text>
         </Pressable>
-      )}
+      ) : <Text style={[s.muted, { marginTop: 6 }]}>{p.company_email ? L.emailTo(p.company_email) : L.emailPm}</Text>}
+      <Text style={[s.tdMuted, { marginTop: 6 }]}>{L.fileHint}</Text>
+      {note && <Text style={[s.body1, { marginTop: 8 }]}>{note}</Text>}
     </View>
   );
 }

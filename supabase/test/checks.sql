@@ -1625,3 +1625,44 @@ do $$ begin assert get_client_portal((select t from named_tok)) ? 'error', 'revo
 reset role;
 rollback;
 \echo 'CLIENT PORTAL V2 CHECKS PASSED'
+
+-- Portal files: only photos the PM shares reach the client; sub uploads land in their own folder and tell the office.
+begin;
+insert into project_photos (id, project_id, storage_path, caption) values
+  ('acacacac-0000-0000-0000-000000000001', '77777777-0000-0000-0000-000000000001', '77777777-0000-0000-0000-000000000001/photos/a.jpg', 'Patio done'),
+  ('acacacac-0000-0000-0000-000000000002', '77777777-0000-0000-0000-000000000001', '77777777-0000-0000-0000-000000000001/photos/b.jpg', 'Messy day');
+create temp table pf_tok as select create_portal_link_x from (select null::uuid as create_portal_link_x) x;
+insert into portal_links (project_id) values ('77777777-0000-0000-0000-000000000001');
+update pf_tok set create_portal_link_x = (select token from portal_links where project_id = '77777777-0000-0000-0000-000000000001' and revoked_at is null order by created_at desc limit 1);
+grant all on pf_tok to anon;
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000010'; -- Paul, designer: can't share
+do $$ begin
+  begin perform set_photo_shared('acacacac-0000-0000-0000-000000000001', true); assert false, 'designer shared a photo';
+  exception when raise_exception then if sqlerrm not like 'You can''t change%' then raise; end if; end;
+end $$;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000006'; -- Zachary, the PM
+select set_photo_shared('acacacac-0000-0000-0000-000000000001', true);
+reset role;
+do $$ declare t uuid := (select create_portal_link_x from pf_tok); begin
+  assert (select count(*) from portal_shared_photos(t)) = 1 and (select caption from portal_shared_photos(t)) = 'Patio done', 'only the shared photo';
+  assert (select count(*) from portal_shared_photos(gen_random_uuid())) = 0, 'bad token gets nothing';
+  assert (get_client_portal(t)->>'photo_count')::int = 1, 'portal knows there are photos';
+end $$;
+insert into sub_portal_links (token, subcontractor_id, company_id) values ('adadadad-0000-0000-0000-000000000001', '33333333-0000-0000-0000-000000000005', '11111111-0000-0000-0000-000000000001');
+do $$ begin
+  assert sub_portal_whoami('adadadad-0000-0000-0000-000000000001') = '33333333-0000-0000-0000-000000000005', 'whoami';
+  begin perform sub_portal_record_upload('adadadad-0000-0000-0000-000000000001', 'insurance_wc', '33333333-0000-0000-0000-000000000001/x.pdf', 'x.pdf'); assert false, 'wrote into another sub''s folder';
+  exception when raise_exception then if sqlerrm not like 'Wrong file%' then raise; end if; end;
+  perform sub_portal_record_upload('adadadad-0000-0000-0000-000000000001', 'insurance_wc', '33333333-0000-0000-0000-000000000005/1-insurance_wc.pdf', 'wc cert.pdf');
+  assert exists (select 1 from sub_documents where subcontractor_id = '33333333-0000-0000-0000-000000000005' and kind = 'insurance_wc'), 'document recorded';
+  assert exists (select 1 from tasks where source = 'sub_upload' and title like 'West Coast Pavingstone uploaded a workers'' comp certificate%'), 'office told';
+end $$;
+set role anon;
+do $$ begin
+  begin perform portal_shared_photos((select create_portal_link_x from pf_tok)); assert false, 'anon called a service function';
+  exception when insufficient_privilege then null; end;
+end $$;
+reset role;
+rollback;
+\echo 'PORTAL FILES CHECKS PASSED'

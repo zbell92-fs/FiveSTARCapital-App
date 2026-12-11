@@ -3,9 +3,10 @@
 // English / Español toggle (contract wording stays English), print / save as PDF, per-person labelled and read-only
 // links, and staff "Preview as client" (?preview=1: doesn't count as the client opening it).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Linking, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Image, Linking, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { formatUSD } from "@fsc/core";
 import { supabase } from "./supabase";
+import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "./config";
 import { makeTheme, ThemeContext, useTheme } from "./theme";
 import { makeStyles, type S } from "./styles";
 
@@ -41,7 +42,7 @@ const T = {
     contract: "Your contract", contractTotal: "Contract", englishOnly: "",
     signedCos: "Signed change orders", signedOn: (d: string) => `signed ${d}`, punch: "Punch list", youAdded: " (you added)",
     warranty: "Warranty", soft: (d: string) => `Plants and softscape: through ${d}`, hard: (d: string) => `Hardscape, irrigation and lighting: through ${d}`,
-    readWarranty: "Read the full warranty", ourWarranty: "Our warranty", terms: "Contract terms", print: "Print / save as PDF",
+    photos: "Photos", readWarranty: "Read the full warranty", ourWarranty: "Our warranty", terms: "Contract terms", print: "Print / save as PDF",
     ask: "Questions or requests", msgPm: "Message my PM", addPunch: "Add to punch list", warrantySvc: "Warranty service",
     cats: [["softscape", "Plants / softscape"], ["hardscape", "Hardscape"], ["underground", "Irrigation / lighting"]] as [string, string][],
     phPunch: "What needs a touch-up?", phWarranty: "What's wrong, and where?", phMsg: "Your message", send: "Send", sending: "Sending…",
@@ -74,7 +75,7 @@ const T = {
     contract: "Su contrato", contractTotal: "Contrato", englishOnly: "Las descripciones del trabajo están en inglés. Si hay alguna diferencia, la versión en inglés es la que vale.",
     signedCos: "Órdenes de cambio firmadas", signedOn: (d: string) => `firmada ${d}`, punch: "Pendientes", youAdded: " (agregado por usted)",
     warranty: "Garantía", soft: (d: string) => `Plantas y jardinería: hasta el ${d}`, hard: (d: string) => `Construcción, riego e iluminación: hasta el ${d}`,
-    readWarranty: "Leer la garantía completa", ourWarranty: "Nuestra garantía", terms: "Términos del contrato (en inglés)", print: "Imprimir / guardar PDF",
+    photos: "Fotos", readWarranty: "Leer la garantía completa", ourWarranty: "Nuestra garantía", terms: "Términos del contrato (en inglés)", print: "Imprimir / guardar PDF",
     ask: "Preguntas o solicitudes", msgPm: "Mensaje a mi PM", addPunch: "Agregar pendiente", warrantySvc: "Servicio de garantía",
     cats: [["softscape", "Plantas / jardinería"], ["hardscape", "Construcción"], ["underground", "Riego / iluminación"]] as [string, string][],
     phPunch: "¿Qué necesita un retoque?", phWarranty: "¿Qué pasa y dónde?", phMsg: "Su mensaje", send: "Enviar", sending: "Enviando…",
@@ -252,6 +253,8 @@ export function PortalPage({ token }: { token: string }) {
           ))}
         </View>
 
+        {Number(p.photo_count) > 0 && <PortalPhotos s={s} title={L.photos} token={token} day={day} />}
+
         {sections.length > 0 && (
           <>
             <Text style={s.h2}>{L.contract}</Text>
@@ -328,6 +331,45 @@ export function PortalPage({ token }: { token: string }) {
         )}
       </ScrollView>
     </ThemeContext.Provider>
+  );
+}
+
+// Photos the PM chose to show, as short-lived links from the portal-files Edge Function.
+export async function portalFiles(body: Row | FormData): Promise<Row> {
+  const form = typeof FormData !== "undefined" && body instanceof FormData;
+  const r = await fetch(`${SUPABASE_URL}/functions/v1/portal-files`, {
+    method: "POST", body: form ? (body as FormData) : JSON.stringify(body),
+    headers: form ? { apikey: SUPABASE_PUBLISHABLE_KEY } : { apikey: SUPABASE_PUBLISHABLE_KEY, "Content-Type": "application/json" },
+  });
+  const j = await r.json().catch(() => ({ error: "Something went wrong. Please try again." }));
+  if (!r.ok || j.error) throw new Error(j.error ?? "Something went wrong.");
+  return j;
+}
+
+function PortalPhotos({ s, title, token, day }: { s: S; title: string; token: string; day: (d?: string | null) => string }) {
+  const theme = useTheme();
+  const [photos, setPhotos] = useState<Row[] | null>(null);
+  const [big, setBig] = useState<Row | null>(null);
+  useEffect(() => { portalFiles({ action: "photos", token }).then((j) => setPhotos(j.photos ?? [])).catch(() => setPhotos([])); }, [token]);
+  if (!photos || photos.length === 0) return null;
+  return (
+    <>
+      <Text style={s.h2}>{title}</Text>
+      {big && (
+        <Pressable onPress={() => setBig(null)} style={[s.card, { alignItems: "center" }]}>
+          <Image source={{ uri: big.url }} style={{ width: "100%", aspectRatio: 4 / 3, borderRadius: 12 }} resizeMode="contain" />
+          <Text style={[s.muted, { marginTop: 8 }]}>{[big.phase, big.caption, day(big.taken_at)].filter(Boolean).join(" · ")}</Text>
+        </Pressable>
+      )}
+      <View style={[s.rowWrap, { gap: 10 }]}>
+        {photos.map((p, i) => (
+          <Pressable key={i} onPress={() => setBig(p)} style={{ width: 150 }}>
+            <Image source={{ uri: p.url }} style={{ width: 150, height: 112, borderRadius: 12, backgroundColor: theme.surfaceAlt }} />
+            {p.caption ? <Text style={s.statLabel} numberOfLines={1}>{p.caption}</Text> : null}
+          </Pressable>
+        ))}
+      </View>
+    </>
   );
 }
 

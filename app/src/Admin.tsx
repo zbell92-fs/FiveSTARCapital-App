@@ -5,6 +5,7 @@ import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-nativ
 import { formatUSD } from "@fsc/core";
 import type { S } from "./styles";
 import { useTheme } from "./theme";
+import { supabase } from "./supabase";
 import { COMPANIES, type CompanySlug } from "./sampleData";
 import {
   DEFAULT_TIERS, loadPriceItems, loadSubsFull, loadTeam, saveMember, savePriceItem, saveSub,
@@ -186,6 +187,7 @@ export function SubsPage({ s, canEdit, isAdmin }: { s: S; canEdit: boolean; isAd
           </View>
         </View>
       )}
+      <SubPapers s={s} />
       <View style={[s.gridTwo, { marginTop: 12 }]}>
         {data.map((x) => {
           const st = status(x);
@@ -214,6 +216,60 @@ export function SubsPage({ s, canEdit, isAdmin }: { s: S; canEdit: boolean; isAd
 
 const ROLES: [Role, string][] = [["admin", "Admin"], ["owner_overview", "Owner overview"], ["office_support", "Office (sees costs)"],
   ["receptionist", "Receptionist"], ["salesperson", "Salesperson"], ["pm", "Project manager"], ["designer", "Designer"]];
+
+const PAPER_KIND: Record<string, string> = {
+  insurance_wc: "Workers' comp", insurance_gl: "Liability insurance", license: "CSLB license",
+  city_license: "City license", w9: "W-9", other: "Other",
+};
+
+/** Papers subs uploaded from their portal: open, update the dates above, then tick "Checked". */
+function SubPapers({ s }: { s: S }) {
+  const theme = useTheme();
+  const [rows, setRows] = useState<any[] | null>(null);
+  const [all, setAll] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    let q = supabase.from("sub_documents")
+      .select("id, kind, file_name, storage_path, uploaded_at, reviewed_at, subcontractor:subcontractors(company_name)")
+      .order("uploaded_at", { ascending: false }).limit(50);
+    if (!all) q = q.is("reviewed_at", null);
+    const { data, error } = await q;
+    if (error) setProblem(error.message); else setRows(data ?? []);
+  }, [all]);
+  useEffect(() => { load(); }, [load]);
+  const open = async (path: string) => {
+    const { data, error } = await supabase.storage.from("sub-documents").createSignedUrl(path, 600);
+    if (error || !data) return setProblem(error?.message ?? "Couldn't open the file.");
+    if (typeof window !== "undefined") window.open(data.signedUrl, "_blank");
+  };
+  const checked = async (id: string) => {
+    const { error } = await supabase.rpc("review_sub_document", { p_doc: id });
+    if (error) setProblem(error.message); else await load();
+  };
+  if (!rows || (rows.length === 0 && !all)) return null;
+  return (
+    <View style={[s.card, { marginTop: 12, borderColor: theme.primary }]}>
+      <View style={s.titleRow}>
+        <Text style={s.cardTitle}>Papers from subs{!all ? ` · ${rows.length} to check` : ""}</Text>
+        <Pressable onPress={() => setAll(!all)}><Text style={s.link}>{all ? "Only new" : "Show checked too"}</Text></Pressable>
+      </View>
+      <Text style={s.muted}>Sent from the sub portal. Open each one, update the dates on the sub, then tick it checked.</Text>
+      {problem && <Text style={[s.badge, s.warn]}>{problem}</Text>}
+      {rows.map((r) => (
+        <View key={r.id} style={[s.titleRow, { paddingVertical: 6, borderTopWidth: 1, borderTopColor: theme.border }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={s.body1}>{r.subcontractor?.company_name ?? "Sub"} · {PAPER_KIND[r.kind] ?? r.kind}</Text>
+            <Text style={s.tdMuted}>{r.file_name ?? ""} · {new Date(r.uploaded_at).toLocaleDateString()}</Text>
+          </View>
+          <Pressable onPress={() => open(r.storage_path)} style={[s.chip, { marginTop: 0 }]}><Text style={s.chipText}>Open</Text></Pressable>
+          {r.reviewed_at ? <Text style={[s.badge, s.good, { marginTop: 0, marginLeft: 6 }]}>Checked</Text> : (
+            <Pressable onPress={() => checked(r.id)} style={[s.chip, s.chipOn, { marginTop: 0, marginLeft: 6 }]}><Text style={[s.chipText, s.chipTextOn]}>Checked</Text></Pressable>
+          )}
+        </View>
+      ))}
+    </View>
+  );
+}
 
 export function TeamPage({ s, canEdit, isAdmin, selfId, company }: { s: S; canEdit: boolean; isAdmin: boolean; selfId?: string; company?: CompanySlug }) {
   const theme = useTheme();

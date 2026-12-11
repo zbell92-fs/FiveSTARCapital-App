@@ -202,6 +202,12 @@ Planning docs (source of truth for business rules):
   Projects list went from timing out (8 s) to ~1.8 s; estimates_board 7.5 s -> 1.4 s (hub_notes(p, n, true) skips re-checks).
   Never add a per-row can_see_* call or a FOR ALL policy on a big table again.
 - Anon-callable set adds get_sub_portal, sub_portal_action.
+- 20261207003200-003300 portal files: Edge Function supabase/functions/portal-files (verify_jwt off, deploy with
+  scripts/deploy-function.sh portal-files). JSON {action:"photos", token} -> 1-hour signed URLs of project_photos with
+  client_visible (staff toggle "Show to client" on Photos); multipart {token, kind, file} -> bucket sub-documents
+  (private, 15 MB) + sub_documents row + office task. Office checks them on the Subcontractors page ("Papers from subs",
+  review_sub_document). Service-only helpers: portal_shared_photos, sub_portal_whoami, sub_portal_record_upload.
+- SB 517 (Dec 11): Tim chose to keep the subcontractor notice / disclaimer per CSLB guidelines until the wording is verified.
 
 ## Live database
 - Supabase project `fivestarcapital`, ref `vthbsuwaeapizefqipjp` (us-east-1).

@@ -5,7 +5,7 @@ import * as ImagePicker from "expo-image-picker";
 import { formatUSD } from "@fsc/core";
 import type { S } from "./styles";
 import { useTheme } from "./theme";
-import { addPhoto, addReceipt, loadPhotos, loadReceipts, type Photo, type Receipt } from "./filesData";
+import { addPhoto, addReceipt, loadPhotos, loadReceipts, setPhotoShared, type Photo, type Receipt } from "./filesData";
 
 const PHASES = ["Before", "During", "After", "Issue", "Inspection", "Delivery"];
 const fmt = (d: string) => new Date(d).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -97,6 +97,11 @@ export function PhotosTab({ s, projectId, canEdit, isStaff }: { s: S; projectId:
           <Pressable key={p.id} onPress={() => setBig(p)} style={{ width: 150 }}>
             {p.url ? <Image source={{ uri: p.url }} style={{ width: 150, height: 112, borderRadius: 12, backgroundColor: theme.surfaceAlt }} /> : <View style={{ width: 150, height: 112, borderRadius: 12, backgroundColor: theme.surfaceAlt }} />}
             <Text style={s.statLabel} numberOfLines={1}>{p.phase ?? "Photo"} · {fmt(p.takenAt)}</Text>
+            {isStaff && canEdit && (
+              <Pressable onPress={async () => { try { await setPhotoShared(p.id, !p.clientVisible); await reload(); } catch (e: any) { setProblem(e.message); } }}>
+                <Text style={[s.tdMuted, p.clientVisible && { color: theme.primary, fontWeight: "600" }]}>{p.clientVisible ? "✓ Client sees it" : "Show to client"}</Text>
+              </Pressable>
+            )}
           </Pressable>
         ))}
       </View>
