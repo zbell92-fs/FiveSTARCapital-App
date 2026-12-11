@@ -69,7 +69,7 @@ fill context fast: run one subagent per kind (or per range of pages) and have ea
 | jobs.jsonl | `jobnumber`, `clientname`, `title`, `status`, `startat`, `completedat` |
 | invoices.jsonl | `invoicenumber`, `clientname`, `subject`, `status`, `total`, `issueddate` |
 | payments.jsonl | one per invoice with `paid` > 0: `paymentid` = `"invoice-<invoiceNumber>"`, `invoicenumber`, `clientname`, `amount` (= paid), `date` (= invoice updatedAt). ALSO one per invoice with status `paid` but `paid` = 0 (deposits taken on the quote, change orders): `amount` = total, `date` = issueddate |
-| quote_lines.jsonl | one per quote that still shows a single "Jobber quote #n" line (query below): `quotenumber`, `total` (amounts.total), `lines` = get_quote `lineItems` as returned (`name`, `description`, `quantity`, `unitPrice`, `totalPrice`, `optional`, `textOnly`, `sortOrder`). Needs Jobber's encoded quote id: map quoteNumber -> id from search_quotes pages |
+| quote_lines.jsonl | one per quote that still shows a single "Jobber quote #n" line (query below): `quotenumber`, `total` (amounts.total), `lines` = get_quote `lineItems` as returned (`name`, `description`, `quantity`, `unitPrice`, `totalPrice`, `optional`, `textOnly`, `sortOrder`), plus `salesperson` = get_quote `salesperson.name` (fills an EMPTY project salesperson; search_quotes has no salesperson, so new quotes need this). Needs Jobber's encoded quote id: map quoteNumber -> id from search_quotes pages |
 
 Notes: clients whose name contains `CCL#` are subcontractors (the importer files them as subs; their quotes are kept as
 history only). Change orders, designs and warranty quotes are recognised from the title by the importer. Payment dates

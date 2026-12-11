@@ -177,6 +177,9 @@ Planning docs (source of truth for business rules):
 - 20261207002200: the signed-document line locks are now INSERT/UPDATE/DELETE only (before, they hid signed lines from reads).
 - Jobber line items (20261207002300, kind 'quote_lines', import_jobber_lines): FiveSTAR's 571 quotes loaded Dec 9, every total matches
   Jobber; $0 "… Title" price-book items show as headings. Capital waits on Tim's PC export (docs/pc-export-quote-lines.md).
+- 20261207002500: a quote_lines row's "salesperson" (get_quote salesperson.name) fills an EMPTY project salesperson. Dec 11: 480 FiveSTAR
+  imported jobs got their salesperson; PMs who wrote Jobber CO quotes (Scott Armstrong, Ryan Driffill, Zachary Bell) were set as PM on 22.
+  Tim Johnson (former) has no profile, so his jobs stay unassigned. Jobber has no PM field.
 - 20261207002400: line-table read policies test `quote_id in (select visible_quote_ids())` / visible_co_ids() (one check per query,
   not per line; per-line security-definer calls made the projects list time out at 8.5k lines). Keep new line-table policies in this shape.
 
