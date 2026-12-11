@@ -1592,3 +1592,36 @@ end $$;
 reset role;
 rollback;
 \echo 'SUB PORTAL CHECKS PASSED'
+
+-- Client portal round 2: labelled / read-only links, preview doesn't count as opening, money strip numbers.
+begin;
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000006'; -- Zachary (PM)
+create temp table named_tok as select create_named_portal_link('77777777-0000-0000-0000-000000000001', 'Bob (lender)', true) as t;
+grant all on named_tok to anon;
+do $$ declare v jsonb; begin
+  begin perform create_named_portal_link('77777777-0000-0000-0000-000000000001', '  '); assert false, 'link without a name';
+  exception when raise_exception then if sqlerrm not like 'Who is this%' then raise; end if; end;
+  v := get_client_portal((select t from named_tok), true);
+  assert (v->>'preview')::boolean and (v->>'read_only')::boolean and v->>'label' = 'Bob (lender)', 'preview payload: ' || left(v::text, 200);
+  assert (v ? 'invoiced') and (v ? 'pending_cos_total') and (v ? 'completion_sign_token'), 'money strip fields';
+end $$;
+reset role;
+do $$ begin assert (select last_opened_at from portal_links where token = (select t from named_tok)) is null, 'staff preview is not the client opening it'; end $$;
+set role anon;
+do $$ begin
+  assert not (get_client_portal((select t from named_tok))->>'preview')::boolean, 'anon can''t preview';
+  begin perform portal_request((select t from named_tok), 'message', 'hi'); assert false, 'read-only link sent a request';
+  exception when raise_exception then if sqlerrm not like '%viewing only%' then raise; end if; end;
+end $$;
+reset role;
+do $$ begin assert (select last_opened_at from portal_links where token = (select t from named_tok)) is not null, 'client open recorded'; end $$;
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000006';
+select revoke_portal_link((select t from named_tok));
+reset role;
+set role anon;
+do $$ begin assert get_client_portal((select t from named_tok)) ? 'error', 'revoked one link'; end $$;
+reset role;
+rollback;
+\echo 'CLIENT PORTAL V2 CHECKS PASSED'

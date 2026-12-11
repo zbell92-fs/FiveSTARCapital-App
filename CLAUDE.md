@@ -183,6 +183,26 @@ Planning docs (source of truth for business rules):
 - 20261207002400: line-table read policies test `quote_id in (select visible_quote_ids())` / visible_co_ids() (one check per query,
   not per line; per-line security-definer calls made the projects list time out at 8.5k lines). Keep new line-table policies in this shape.
 
+## Portals, round 2 (Dec 11; plan: reports/CRM interfaces and portal design.md, Tim said "use the defaults")
+- 20261207002600: every CO touching a sub's scope needs that sub's sign-off. change_order_sub_signoffs rows follow the CO lines
+  (trigger; edited lines reset to unsigned). create_co_signoff_request(co, sub) -> /sign/<token> type 'co_signoff' (that sub's
+  lines at COST only). Unsigned sign-off on a live CO (approved/sent/client_signed) blocks the sub's payment (payout_checklist +
+  enforce_signed_before_payout). subcontractors.language (en/es) drives their pages.
+- 20261207002700: sub portal /sub/<token>, one link per sub PER COMPANY (sub_portal_links; create_sub_portal_link: office or a PM
+  with that sub on a job). get_sub_portal: jobs by ADDRESS (never client name/price), access_notes (properties, staff edit on the
+  Subs section), PM + phone, dates, scope at cost, what to sign (tokens made on demand), punch/warranty, payments with plain-words
+  holds (sub_payout_holds), compliance. sub_portal_action: confirm_dates, punch_done / warranty_done (sets sub_done_at -> PM task;
+  PM confirms), message (PM task), papers (office task; upload needs an Edge Function), language. 30 actions/link/day.
+- 20261207002800: client portal labelled per-person links (create_named_portal_link, read_only blocks portal_requests),
+  revoke_portal_link(token), get_client_portal(token, p_preview) (staff preview doesn't touch last_opened_at), plus
+  completion_sign_token / invoiced / pending_cos_total. Portal page: Your turn card, money strip, English/Español, print.
+- 20261207002900-003100 speed: visible_project_ids() / visible_client_ids() / client_project_ids() are set-based copies of
+  can_see_project / can_see_client; read policies on projects, clients, properties, quotes, COs, payments, milestones, design
+  and sub contracts use them, and FOR ALL write policies there are split into insert/update/delete (FOR ALL also runs on reads).
+  Projects list went from timing out (8 s) to ~1.8 s; estimates_board 7.5 s -> 1.4 s (hub_notes(p, n, true) skips re-checks).
+  Never add a per-row can_see_* call or a FOR ALL policy on a big table again.
+- Anon-callable set adds get_sub_portal, sub_portal_action.
+
 ## Live database
 - Supabase project `fivestarcapital`, ref `vthbsuwaeapizefqipjp` (us-east-1).
 - Apply SQL with `python3 scripts/supabase-sql.py vthbsuwaeapizefqipjp <files...>` (Management API;
