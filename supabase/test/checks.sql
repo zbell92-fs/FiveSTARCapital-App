@@ -1427,7 +1427,7 @@ rollback;
 
 -- Jobber line items replace the one-line placeholder once; sections, options, discount; contract total unchanged. Rolls back.
 begin;
-do $$ declare b uuid := gen_random_uuid(); b2 uuid := gen_random_uuid(); b3 uuid := gen_random_uuid(); co uuid := '11111111-0000-0000-0000-000000000001'; r jsonb; q uuid; begin
+do $$ declare b uuid := gen_random_uuid(); b2 uuid := gen_random_uuid(); b3 uuid := gen_random_uuid(); b4 uuid := gen_random_uuid(); b5 uuid := gen_random_uuid(); co uuid := '11111111-0000-0000-0000-000000000001'; r jsonb; q uuid; begin
   perform set_config('request.jwt.claim.sub', 'aaaaaaaa-1111-1111-1111-111111111111', true);
   insert into import_rows (batch, company_id, kind, row) values
     (b, co, 'quotes', '{"quote":"9501","clientname":"Lines Test","title":"Lines Test - Backyard","status":"Converted","total$":"10450.00","createdat":"2026-04-01T12:00:00"}'),
@@ -1455,6 +1455,16 @@ do $$ declare b uuid := gen_random_uuid(); b2 uuid := gen_random_uuid(); b3 uuid
   insert into import_rows (batch, company_id, kind, row) values (b3, co, 'quote_lines', '{"quotenumber":"9501","total":1,"lines":[{"name":"x","unitPrice":1}]}');
   r := import_jobber_lines(b3);
   assert (r->>'skipped')::int = 1, 'second run leaves the lines alone';
+  -- Salesperson from the Jobber quote: fills an empty one, never overwrites, salesperson-only rows keep the lines.
+  update projects set salesperson_id = null where id = (select project_id from quotes where id = q);
+  insert into import_rows (batch, company_id, kind, row) values (b4, co, 'quote_lines', '{"quotenumber":"9501","salesperson":"Ed Benner"}');
+  r := import_jobber_lines(b4);
+  assert (r->>'salespeople_set')::int = 1 and (r->>'done')::int = 1, 'salesperson import: ' || r::text;
+  assert (select pr.full_name from projects p join profiles pr on pr.id = p.salesperson_id where p.id = (select project_id from quotes where id = q)) = 'Ed Benner', 'salesperson set';
+  assert (select count(*) from quote_lines where quote_id = q and description like 'Paver patio%') = 1, 'salesperson-only row keeps the lines';
+  insert into import_rows (batch, company_id, kind, row) values (b5, co, 'quote_lines', '{"quotenumber":"9501","salesperson":"Ron Singh"}');
+  r := import_jobber_lines(b5);
+  assert (r->>'salespeople_set')::int = 0, 'existing salesperson is not overwritten';
 end $$;
 rollback;
 \echo 'JOBBER LINE ITEM CHECKS PASSED'
