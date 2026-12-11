@@ -207,6 +207,11 @@ Planning docs (source of truth for business rules):
   client_visible (staff toggle "Show to client" on Photos); multipart {token, kind, file} -> bucket sub-documents
   (private, 15 MB) + sub_documents row + office task. Office checks them on the Subcontractors page ("Papers from subs",
   review_sub_document). Service-only helpers: portal_shared_photos, sub_portal_whoami, sub_portal_record_upload.
+- 20261207003400 change orders belong to their job (Tim, Dec 11): jobber_is_co(title) ("change order", "changeorder", "C/O1",
+  "CO2", "C.O.", "c/o's") and jobber_co_parent(company, client, when, exclude, total) (latest install job on or before it, not
+  design, not smaller than the CO) drive import_jobber; a CO job's invoices land on the CO's project. merge_co_project(project)
+  turned 19 imported stray CO projects into change orders on their jobs (lines, status, Jobber key, invoices, payments, notes
+  moved; COs renumbered by date). Left alone: "Scott Fitzgerald C/O1", "Wagner, Linda - C/O1" (no earlier job for that client).
 - SB 517 (Dec 11): Tim chose to keep the subcontractor notice / disclaimer per CSLB guidelines until the wording is verified.
 
 ## Live database

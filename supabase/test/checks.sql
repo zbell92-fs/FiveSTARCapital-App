@@ -1666,3 +1666,58 @@ end $$;
 reset role;
 rollback;
 \echo 'PORTAL FILES CHECKS PASSED'
+
+-- Change orders belong to their job: Jobber CO quotes/jobs/invoices land on the parent project; strays merge. Rolls back.
+begin;
+do $$ declare b uuid := gen_random_uuid(); co uuid := '11111111-0000-0000-0000-000000000001'; r jsonb; parent uuid; v_cl uuid; stray uuid; q uuid; c uuid; begin
+  assert jobber_is_co('Forrest, Diane - C/O1') and jobber_is_co('Diane Forrest - CO2') and jobber_is_co('Blake changeorder')
+     and jobber_is_co('Condol c/o’s') and jobber_is_co('Eagle Curb - Change Orde CMU Upgrade') and jobber_is_co('Smith C.O. 3')
+     and jobber_is_co('Lin tree changeorders') and jobber_is_co('Change Order #1'), 'change order titles';
+  assert not jobber_is_co('Costco Backyard') and not jobber_is_co('Cole - Front Yard') and not jobber_is_co('Coyote Ridge') and not jobber_is_co(null), 'not change orders';
+  perform set_config('request.jwt.claim.sub', 'aaaaaaaa-1111-1111-1111-111111111111', true);
+  insert into import_rows (batch, company_id, kind, row) values
+    (b, co, 'quotes', '{"quote":"9601","clientname":"Merge Test","title":"Merge Test - Backyard","status":"Converted","total$":"20000.00","createdat":"2026-04-01T12:00:00"}'),
+    (b, co, 'quotes', '{"quote":"9605","clientname":"Merge Test","title":"Merge Test - Design Contract","status":"Converted","total$":"2000.00","createdat":"2026-04-10T12:00:00"}'),
+    (b, co, 'quotes', '{"quote":"9602","clientname":"Merge Test","title":"Merge Test - C/O1","status":"Approved","total$":"900.00","createdat":"2026-05-01T12:00:00"}'),
+    (b, co, 'quotes', '{"quote":"9603","clientname":"Merge Test","title":"Merge Test changeorder","status":"Approved","total$":"400.00","createdat":"2026-05-03T12:00:00"}'),
+    (b, co, 'jobs', '{"job":"9611","quote":"9602","clientname":"Merge Test","title":"Merge Test - C/O1","invoices":"9621"}'),
+    (b, co, 'jobs', '{"job":"9612","quote":"9605","clientname":"Merge Test","title":"Merge Test - Design Contract","invoices":"9622"}'),
+    (b, co, 'invoices', '{"invoice":"9621","clientname":"Merge Test","subject":"CO 1","status":"Paid","total$":"900.00","issueddate":"2026-05-05T12:00:00"}'),
+    (b, co, 'invoices', '{"invoice":"9622","clientname":"Merge Test","subject":"Design","status":"Paid","total$":"2000.00","issueddate":"2026-04-12T12:00:00"}');
+  r := import_jobber(b);
+  assert (r->>'errors')::int = 0, 'import: ' || r::text;
+  select id, client_id into parent, v_cl from projects where jobber_id = 'quote:9601';
+  assert not exists (select 1 from projects where jobber_id in ('quote:9602', 'quote:9603')), 'no project for a change order';
+  assert (select count(*) from change_orders where project_id = parent and jobber_id in ('quote:9602', 'quote:9603')) = 2, 'both COs on the backyard job, not the design';
+  assert (select project_id from payment_milestones where jobber_id = 'invoice:9621') = parent, 'CO invoice on the job';
+  assert (select project_id from payment_milestones where jobber_id = 'invoice:9622') = (select id from projects where jobber_id = 'quote:9605'), 'design invoice stays on design';
+  -- a stray from before (made as its own project) merges into the job
+  insert into projects (company_id, client_id, name, status, sold_at, created_at, imported, jobber_id)
+  values (co, v_cl, 'Merge Test - CO2', 'complete', '2026-04-20', '2026-04-20', true, 'quote:9604') returning id into stray;
+  insert into quotes (project_id, kind, status, client_signed_at, created_at, jobber_id) values (stray, 'install', 'countersigned', '2026-04-20', '2026-04-20', 'quote:9604') returning id into q;
+  insert into quote_lines (quote_id, description, quantity, unit, unit_cost, unit_price, sort) values (q, 'Extra bark', 10, 'yd', 3000, 7500, 0);
+  insert into payment_milestones (project_id, name, amount, sort, status) values (stray, 'Final', 75000, 0, 'paid');
+  insert into project_notes (project_id, body) values (stray, 'stray note');
+  c := merge_co_project(stray);
+  assert c is not null and not exists (select 1 from projects where id = stray), 'stray gone';
+  assert (select project_id from change_orders where id = c) = parent and (select jobber_id from change_orders where id = c) = 'quote:9604', 'CO on parent with its Jobber key';
+  assert (select status from change_orders where id = c) = 'client_signed', 'signed stays signed';
+  assert (select sum(quantity * unit_price) from change_order_lines where change_order_id = c) = 75000, 'lines carried';
+  assert exists (select 1 from payment_milestones where project_id = parent and name = 'Final'), 'milestone moved';
+  assert exists (select 1 from project_notes where project_id = parent and body = 'stray note'), 'notes moved';
+  assert (select array_agg(jobber_id order by number) from change_orders where project_id = parent) = array['quote:9604', 'quote:9602', 'quote:9603'], 'numbered by date';
+  -- next sync of the same Jobber quote refreshes the change order, never re-creates the project
+  insert into import_rows (batch, company_id, kind, row) values
+    (gen_random_uuid(), co, 'quotes', '{"quote":"9604","clientname":"Merge Test","title":"Merge Test - CO2","status":"Approved","total$":"750.00","createdat":"2026-04-20T12:00:00"}');
+  r := import_jobber((select batch from import_rows where row->>'quote' = '9604'));
+  assert not exists (select 1 from projects where jobber_id = 'quote:9604'), 'sync keeps it a change order';
+end $$;
+set role authenticated;
+set request.jwt.claim.sub = '22222222-0000-0000-0000-000000000006'; -- Zachary, a PM
+do $$ begin
+  begin perform merge_co_project((select id from projects limit 1)); assert false, 'PM merged a project';
+  exception when raise_exception then if sqlerrm not like 'Only an admin%' then raise; end if; end;
+end $$;
+reset role;
+rollback;
+\echo 'JOBBER CHANGE ORDER MERGE CHECKS PASSED'
